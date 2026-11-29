@@ -3,7 +3,7 @@
 export const isSatelliteImage = (url: string) => url.startsWith("https://view.eumetsat.int/") || (url.startsWith("satellite-stack:") || url.startsWith("satellite-sandwich:"));
 type Layer = { url: string; opacity: number };
 type Priority = "display" | "prefetch";
-type Raster = { image: HTMLImageElement; url: string; bytes: number };
+type Raster = { image: HTMLImageElement; url: string; bytes: number; objectUrl?: boolean };
 type Entry = { controller: AbortController; promise: Promise<Raster>; users: number; priority: Priority; raster?: Raster };
 type Download = { entry: Entry; run: () => Promise<Raster>; resolve: (value: Raster) => void; reject: (error: unknown) => void };
 const abortError = () => new DOMException("Richiesta satellitare annullata", "AbortError");
@@ -59,11 +59,14 @@ export function blendSandwich(visible: Uint8ClampedArray, thermal: Uint8ClampedA
 
 async function decode(url: string, signal: AbortSignal, image = new Image()) {
   signal.throwIfAborted();
-  const abort = () => { image.src = ""; };
+  let rejectAbort!: (reason: unknown) => void;
+  const aborted = new Promise<never>((_, reject) => { rejectAbort = reject; });
+  const abort = () => { image.src = ""; rejectAbort(abortError()); };
   signal.addEventListener("abort", abort, { once: true });
   try {
+    image.crossOrigin = "anonymous";
     image.src = url;
-    await image.decode();
+    await Promise.race([image.decode(), aborted]);
     signal.throwIfAborted();
     return image;
   } finally {
@@ -75,7 +78,7 @@ async function fromBlob(blob: Blob, signal: AbortSignal): Promise<Raster> {
   const url = URL.createObjectURL(blob);
   try {
     const image = await decode(url, signal);
-    return { image, url, bytes: blob.size + image.naturalWidth * image.naturalHeight * 4 };
+    return { image, url, bytes: blob.size + image.naturalWidth * image.naturalHeight * 4, objectUrl: true };
   } catch (error) {
     URL.revokeObjectURL(url);
     throw error;
@@ -119,11 +122,10 @@ export function createSatelliteCache({ maxBytes = 256 * 1024 * 1024, maxImages =
         const start = performance.now();
         const signal = AbortSignal.any([entry.controller.signal, AbortSignal.timeout(timeout)]);
         try {
-          const response = await fetch(url, { signal });
-          if (!response.ok) throw new Error(`Satellite HTTP ${response.status}`);
-          const blob = await response.blob();
-          if (!blob.type.startsWith("image/")) throw new Error("Risposta WMS priva di immagine");
-          const raster = await fromBlob(blob, signal);
+          // Decode the WMS URL directly. Buffering the full response into a Blob
+          // before decoding delays display and keeps a second copy of large rasters.
+          const image = await decode(url, signal);
+          const raster = { image, url, bytes: image.naturalWidth * image.naturalHeight * 4 };
           stats.completed++;
           stats.responseMs += performance.now() - start;
           return raster;
@@ -145,7 +147,7 @@ export function createSatelliteCache({ maxBytes = 256 * 1024 * 1024, maxImages =
       if (entry === keep || entry.users || !entry.raster) continue;
       images.delete(key);
       bytes -= entry.raster.bytes;
-      URL.revokeObjectURL(entry.raster.url);
+      if (entry.raster.objectUrl) URL.revokeObjectURL(entry.raster.url);
       stats.evictions++;
     }
   }
@@ -206,7 +208,7 @@ export function createSatelliteCache({ maxBytes = 256 * 1024 * 1024, maxImages =
       const layers = layersOf(url);
       fresh.promise = (layers ? compose(layers, fresh, url.startsWith("satellite-sandwich:")) : download(url, fresh)).then((raster) => {
         if (fresh.controller.signal.aborted) {
-          URL.revokeObjectURL(raster.url);
+          if (raster.objectUrl) URL.revokeObjectURL(raster.url);
           throw abortError();
         }
         fresh.raster = raster;
