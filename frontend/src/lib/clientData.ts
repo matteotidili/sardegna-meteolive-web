@@ -690,7 +690,9 @@ async function getEumetCapabilities(): Promise<Document> {
     .then(async (response) => {
       if (!response.ok) throw new Error(`EUMETView GetCapabilities HTTP ${response.status}`);
       const xml = new DOMParser().parseFromString(await response.text(), "application/xml");
-      if (xml.getElementsByTagName("parsererror").length) throw new Error("Risposta GetCapabilities EUMETView non valida");
+      if (xml.getElementsByTagName("parsererror").length || xml.documentElement?.localName?.toLowerCase() !== "wms_capabilities") {
+        throw new Error("Risposta GetCapabilities EUMETView non valida");
+      }
       return xml;
     });
   eumetCapabilitiesCache = { expiresAt: Date.now() + 60_000, promise };
@@ -735,8 +737,7 @@ export function satelliteTimes(text: string, retentionMinutes: number, _stepMinu
 }
 
 function satelliteDomain(xml: Document, layer: string): [number, number][] {
-  const layers = Array.from(xml.getElementsByTagNameNS("*", "Layer"));
-  const node = layers.find((l) => Array.from(l.children).some((c) => c.localName === "Name" && c.textContent?.split(":").at(-1) === layer.split(":").at(-1)));
+  const node = satelliteLayerNode(xml, layer);
   let current: Element | null = node ?? null;
   while (current) {
     const box = Array.from(current.children).find((c) => c.localName === "EX_GeographicBoundingBox");
@@ -750,13 +751,33 @@ function satelliteDomain(xml: Document, layer: string): [number, number][] {
   throw new Error("Estensione geografica satellitare non disponibile");
 }
 
+/** Resolve metadata from the requested WMS layer, including inherited times. */
+function satelliteLayerNode(xml: Document, layer: string): Element | null {
+  const layers = Array.from(xml.getElementsByTagNameNS("*", "Layer"));
+  const nameOf = (node: Element) => Array.from(node.children).find((child) => child.localName === "Name")?.textContent?.trim();
+  const exact = layers.find((node) => nameOf(node) === layer);
+  if (exact) return exact;
+  const suffix = layer.split(":").at(-1);
+  return layers.find((node) => nameOf(node)?.split(":").at(-1) === suffix) ?? null;
+}
+
+function satelliteTimeDimension(xml: Document, layer: string): Element | null {
+  let current = satelliteLayerNode(xml, layer);
+  while (current) {
+    const dimension = Array.from(current.children).find((child) =>
+      (child.localName === "Dimension" || child.localName === "Extent") && child.getAttribute("name")?.toLowerCase() === "time");
+    if (dimension) return dimension;
+    current = current.parentElement;
+  }
+  return null;
+}
+
 const LI_AFA_WMS = "https://view.eumetsat.int/geoserver/mtg_fd/li_afa/ows";
 
 async function getLightningAfa(_signal?: AbortSignal): Promise<SatelliteFrames> {
   // Empty transparent maps are valid observations, not missing frames.
   const xml = await getEumetCapabilities();
-  const dimension = Array.from(xml.getElementsByTagNameNS("*", "Dimension"))
-    .find((node) => node.getAttribute("name") === "time");
+  const dimension = satelliteTimeDimension(xml, "mtg_fd:li_afa");
   const interval = dimension?.textContent?.trim().split("/") ?? [];
   const latest = dimension?.getAttribute("default") ?? interval[1];
   const end = Date.parse(latest ?? ""), start = Date.parse(interval[0] ?? "");
@@ -776,7 +797,7 @@ async function getRgbSatellite(product: string, _signal?: AbortSignal): Promise<
   const layer = cloud ? "rgb_cloudtype" : "rgb_geocolour";
   const wms_url = `https://view.eumetsat.int/geoserver/mtg_fd/${layer}/ows`;
   const xml = await getEumetCapabilities();
-  const dimension = Array.from(xml.getElementsByTagNameNS("*", "Dimension")).find((n) => n.getAttribute("name") === "time");
+  const dimension = satelliteTimeDimension(xml, `mtg_fd:${layer}`);
   const parts = dimension?.textContent?.trim().split("/") ?? [];
   const end = Date.parse(dimension?.getAttribute("default") ?? parts[1] ?? "");
   const minutes = Number(parts[2]?.match(/^PT(\d+)M$/)?.[1]);
@@ -790,7 +811,7 @@ async function getRgbSatellite(product: string, _signal?: AbortSignal): Promise<
 async function getRdtSatellite(_signal?: AbortSignal): Promise<SatelliteFrames> {
   const wms_url = "https://view.eumetsat.int/geoserver/msg_fes/rdt/ows";
   const xml = await getEumetCapabilities();
-  const dimension = Array.from(xml.getElementsByTagNameNS("*", "Dimension")).find((n) => n.getAttribute("name") === "time");
+  const dimension = satelliteTimeDimension(xml, "msg_fes:rdt");
   const parts = dimension?.textContent?.trim().split("/") ?? [];
   const end = Date.parse(dimension?.getAttribute("default") ?? parts[1] ?? "");
   const start = Date.parse(parts[0] ?? "");
@@ -807,7 +828,7 @@ async function getMsgRgbSatellite(product: "eview" | "airmass", _signal?: AbortS
   const label = product === "eview" ? "MSG European HRV RGB" : "MSG Airmass RGB";
   const wms_url = `https://view.eumetsat.int/geoserver/msg_fes/${layer}/ows`;
   const xml = await getEumetCapabilities();
-  const dimension = Array.from(xml.getElementsByTagNameNS("*", "Dimension")).find((n) => n.getAttribute("name") === "time");
+  const dimension = satelliteTimeDimension(xml, `msg_fes:${layer}`);
   const parts = dimension?.textContent?.trim().split("/") ?? [];
   const end = Date.parse(dimension?.getAttribute("default") ?? parts[1] ?? "");
   if (!Number.isFinite(end)) throw new Error("Catalogo temporale MSG RGB non valido");
@@ -856,7 +877,7 @@ export async function getSatellite(product: string, signal?: AbortSignal): Promi
   const xml = await getEumetCapabilities();
   const domain = satelliteDomain(xml, layer);
   // Read published times directly: probing 25 images delayed the first useful frame.
-  const dimension = Array.from(xml.getElementsByTagNameNS("*", "Dimension")).find((n) => n.getAttribute("name") === "time");
+  const dimension = satelliteTimeDimension(xml, layer);
   const parts = dimension?.textContent?.trim().split("/") ?? [];
   const end = Date.parse(dimension?.getAttribute("default") ?? parts[1] ?? "");
   const minutes = Number(parts[2]?.match(/^PT(\d+)M$/)?.[1]) || step;

@@ -53,12 +53,20 @@ it("opens the IR archive from published catalogue times with no image probes", a
     textContent: `2024-09-23T00:00:00Z/${latest}/PT10M`,
     getAttribute: (key: string) => key === "name" ? "time" : key === "default" ? latest : null,
   };
+  const unrelatedDimension = {
+    textContent: "2026-11-18T11:55:00Z/2026-11-18T12:00:00Z/PT5M",
+    getAttribute: (key: string) => key === "name" ? "time" : key === "default" ? "2026-11-18T12:00:00Z" : null,
+  };
   const value = (localName: string, textContent: string) => ({ localName, textContent });
   const layer = { parentElement: null, children: [value("Name", "ir105_hrfi"), { ...dimension, localName: "Dimension" }, {
     localName: "EX_GeographicBoundingBox", children: [value("westBoundLongitude", "-80"), value("eastBoundLongitude", "80"), value("southBoundLatitude", "-80"), value("northBoundLatitude", "80")],
   }] };
   vi.stubGlobal("DOMParser", class {
-    parseFromString() { return { getElementsByTagNameNS: (_ns: string, tag: string) => tag === "Layer" ? [layer] : [dimension] }; }
+    parseFromString() { return {
+      documentElement: { localName: "WMS_Capabilities" },
+      getElementsByTagName: () => [],
+      getElementsByTagNameNS: (_ns: string, tag: string) => tag === "Layer" ? [layer] : [unrelatedDimension, dimension],
+    }; }
   });
   const fetcher = vi.fn(async (_url: string) => new Response("<catalogue/>"));
   vi.stubGlobal("fetch", fetcher);

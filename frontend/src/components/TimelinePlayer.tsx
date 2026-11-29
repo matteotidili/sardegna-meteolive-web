@@ -72,7 +72,7 @@ export default function TimelinePlayer(p: Props) {
             else p.setIndex(value);
           }}
           className="meteo-range mx-1 flex-1" aria-label="Timeline" aria-valuetext={p.labels[index]} />
-        <button data-testid="radar-speed-btn" aria-label={\`Velocità animazione \${p.speed} per\`} title="Cambia velocità: 1×, 2×, 3×, 5×" onClick={() => p.setSpeed(p.speed === 1 ? 2 : p.speed === 2 ? 3 : p.speed === 3 ? 5 : 1)}
+        <button data-testid="radar-speed-btn" aria-label={`Velocità animazione ${p.speed} per`} title="Cambia velocità: 1×, 2×, 3×, 5×" onClick={() => p.setSpeed(p.speed === 1 ? 2 : p.speed === 2 ? 3 : p.speed === 3 ? 5 : 1)}
           className={cn("rounded-md border border-slate-700 px-2 py-1 font-num text-xs transition-colors hover:bg-slate-800", p.speed > 1 && "text-sky-300")}>
           {p.speed}×
         </button>
