@@ -868,11 +868,20 @@ export async function getSatellite(product: string, signal?: AbortSignal): Promi
       product: "sandwich",
       label: "MTG Sandwich · VIS 0,6 µm + IR 10,5 µm",
       attribution: "© EUMETSAT · MTG FCI HRFI VIS0.6 µm + IR10.5 µm",
+      // Use the common WMS endpoint for this two-channel product. The
+      // per-layer endpoint serves IR10.5 as grayscale even when the
+      // EUMETSAT convective-temperature style is requested.
+      wms_url: "https://view.eumetsat.int/geoserver/wms",
+      format: "image/png",
       bounds,
       frames,
       latest: frames.at(-1) ?? null,
       daytime_only: false,
-      sandwich_visible: { wms_url: visible.wms_url, layer: visible.layer, format: visible.format },
+      sandwich_visible: {
+        wms_url: "https://view.eumetsat.int/geoserver/wms",
+        layer: visible.layer,
+        format: visible.format,
+      },
     };
   }
   if (product === "eview" || product === "airmass") return getMsgRgbSatellite(product, signal);

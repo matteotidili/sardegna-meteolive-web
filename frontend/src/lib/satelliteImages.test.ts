@@ -126,3 +126,10 @@ it("keeps the official IR thermal colors while adding VIS texture in daylight", 
   expect(sandwichDaylight("2026-11-26T20:00:00Z")).toBe(0);
   expect(sandwichDaylight("2026-11-26T11:00:00Z")).toBe(1);
 });
+
+it("uses the calibrated IR color where the visible raster has no data", () => {
+  const transparentVis = new Uint8ClampedArray([0, 0, 0, 0]);
+  const thermal = new Uint8ClampedArray([240, 25, 20, 255]);
+  blendSandwich(transparentVis, thermal, 1);
+  expect([...transparentVis]).toEqual([...thermal]);
+});
