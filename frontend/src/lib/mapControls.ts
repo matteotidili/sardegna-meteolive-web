@@ -38,11 +38,11 @@ export function mercBbox([[s, w], [n, e]]: [number, number][]): string {
   return [x(w), y(s), x(e), y(n)].join(",");
 }
 
-export function satelliteUrl(wms: string, layer: string, format: string, bounds: [number, number][], iso: string, width: number) {
+export function satelliteUrl(wms: string, layer: string, format: string, bounds: [number, number][], iso: string, width: number, style = "") {
   const [[s, w], [n, e]] = bounds;
   const ratio = (Math.log(Math.tan(Math.PI / 4 + (n * Math.PI) / 360)) - Math.log(Math.tan(Math.PI / 4 + (s * Math.PI) / 360))) / (((e - w) * Math.PI) / 180);
   const q = new URLSearchParams({
-    service: "WMS", request: "GetMap", version: "1.1.1", layers: layer, styles: "", format,
+    service: "WMS", request: "GetMap", version: "1.1.1", layers: layer, styles: style, format,
     transparent: format === "image/png" ? "true" : "false", srs: "EPSG:3857", bbox: mercBbox(bounds),
     width: String(width), height: String(Math.round(width * ratio)), time: new Date(iso).toISOString(),
   });

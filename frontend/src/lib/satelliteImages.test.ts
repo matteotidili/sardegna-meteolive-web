@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { createSatelliteCache, satelliteNeighbors, satelliteStackUrl, satelliteSandwichUrl, sandwichDay, blendSandwich, isSatelliteImage } from "./satelliteImages";
+import { createSatelliteCache, satelliteNeighbors, satelliteStackUrl, satelliteSandwichUrl, sandwichDay, sandwichDaylight, blendSandwich, isSatelliteImage } from "./satelliteImages";
 
 const imageUrl = (frame: number) => `https://view.eumetsat.int/test?time=${frame}&width=2048&height=1050`;
 function mockImages(width = 1400, height = 1000, delayedDecodes = 0) {
@@ -106,16 +106,23 @@ it("selects solar daylight rather than fixed UTC hours for the sandwich", () => 
   expect(sandwichDay("2026-06-21T18:00:00Z")).toBe(true);
   expect(sandwichDay("2026-06-21T23:00:00Z")).toBe(false);
 });
-it("uses a distinct cache key and builds a grayscale VIS/IR sandwich with variable opacity", () => {
+it("keeps the official IR thermal colors while adding VIS texture in daylight", () => {
   expect(isSatelliteImage(satelliteSandwichUrl(imageUrl(1),imageUrl(2)))).toBe(true);
   expect(satelliteSandwichUrl(imageUrl(1),imageUrl(2))).not.toBe(satelliteStackUrl([{url:imageUrl(1),opacity:1},{url:imageUrl(2),opacity:1}]));
-  const vis=new Uint8ClampedArray([128,128,128,255,128,128,128,255]);
-  const ir=new Uint8ClampedArray([32,32,32,255,245,245,245,255]);
-  blendSandwich(vis,ir);
-  expect(vis[0]).toBe(vis[1]);
-  expect(vis[1]).toBe(vis[2]);
-  expect(vis[4]).toBe(vis[5]);
-  expect(vis[5]).toBe(vis[6]);
-  expect(vis[0]).toBeLessThan(vis[4]);
-  expect(vis[3]).toBe(255);
+  const night=new Uint8ClampedArray([128,128,128,255]);
+  const thermal=new Uint8ClampedArray([240,25,20,255]);
+  blendSandwich(night,thermal,0);
+  expect([...night]).toEqual([...thermal]);
+  const day=new Uint8ClampedArray([128,128,128,255]);
+  blendSandwich(day,thermal,1);
+  expect(day[0]).toBeGreaterThan(day[1]);
+  expect(day[1]).toBeGreaterThan(day[2]);
+  expect(day[3]).toBe(255);
+  const twilight=new Uint8ClampedArray([128,128,128,255]);
+  blendSandwich(twilight,thermal,0.5);
+  expect(twilight[0]).toBeLessThan(thermal[0]);
+  expect(twilight[0]).toBeGreaterThan(day[0]);
+  expect(satelliteSandwichUrl(imageUrl(1), imageUrl(2), 0.5)).toContain('"opacity":0.5');
+  expect(sandwichDaylight("2026-11-26T20:00:00Z")).toBe(0);
+  expect(sandwichDaylight("2026-11-26T11:00:00Z")).toBe(1);
 });

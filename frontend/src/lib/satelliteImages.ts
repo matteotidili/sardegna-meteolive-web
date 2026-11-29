@@ -12,19 +12,27 @@ export function satelliteStackUrl(layers: Layer[]): string {
   return layers.length === 1 && layers[0].opacity === 1 ? layers[0].url : "satellite-stack:" + JSON.stringify(layers);
 }
 
-export function satelliteSandwichUrl(visible: string, infrared: string): string {
-  return "satellite-sandwich:" + JSON.stringify([{ url: visible, opacity: 1 }, { url: infrared, opacity: 1 }]);
+export function satelliteSandwichUrl(visible: string, infrared: string, daylight = 1): string {
+  return "satellite-sandwich:" + JSON.stringify([{ url: visible, opacity: Math.max(0, Math.min(1, daylight)) }, { url: infrared, opacity: 1 }]);
 }
 
-// Approximate solar elevation at the centre of Sardinia. Whole-domain night fallback.
-export function sandwichDay(time: string): boolean {
+// Solar elevation at the centre of Sardinia; VIS contribution fades in through twilight.
+export function sandwichSolarElevation(time: string): number {
   const d = new Date(time), day = (d.getTime() - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86400000 + 1;
   const h = d.getUTCHours() + d.getUTCMinutes()/60 + d.getUTCSeconds()/3600;
   const g = 2*Math.PI/365*(day-1), lat=39.9*Math.PI/180;
   const eq=229.18*(.000075+.001868*Math.cos(g)-.032077*Math.sin(g)-.014615*Math.cos(2*g)-.040849*Math.sin(2*g));
   const dec=.006918-.399912*Math.cos(g)+.070257*Math.sin(g)-.006758*Math.cos(2*g)+.000907*Math.sin(2*g)-.002697*Math.cos(3*g)+.00148*Math.sin(3*g);
   const ha=(h*60+eq+36-720)*Math.PI/720;
-  return Math.asin(Math.sin(lat)*Math.sin(dec)+Math.cos(lat)*Math.cos(dec)*Math.cos(ha))*180/Math.PI>5;
+  return Math.asin(Math.sin(lat)*Math.sin(dec)+Math.cos(lat)*Math.cos(dec)*Math.cos(ha))*180/Math.PI;
+}
+
+export function sandwichDaylight(time: string): number {
+  return Math.max(0, Math.min(1, (sandwichSolarElevation(time) + 6) / 16));
+}
+
+export function sandwichDay(time: string): boolean {
+  return sandwichSolarElevation(time) > 5;
 }
 
 function layersOf(url: string): Layer[] | null {
@@ -32,28 +40,25 @@ function layersOf(url: string): Layer[] | null {
   return prefix ? JSON.parse(url.slice(prefix.length)) as Layer[] : null;
 }
 
-/** Composite qualitative: VIS0.6 grayscale base, IR10.5 grayscale overlay.
- * IR opacity increases with brightness in the WMS display (cold cloud tops are
- * brighter in the standard IR greyscale). This display alpha is not a calibrated
- * brightness temperature and is used only to retain visible-channel texture.
+/** Composite with the EUMETSAT IR10.5 style 02 enhancement.
+ * The server maps calibrated brightness temperature to its fixed color palette;
+ * the browser combines those colors with the co-registered grayscale VIS image.
  */
-export function blendSandwich(visible: Uint8ClampedArray, thermal: Uint8ClampedArray) {
+export function blendSandwich(visible: Uint8ClampedArray, thermal: Uint8ClampedArray, daylight = 1) {
   const length = Math.min(visible.length, thermal.length);
   for (let i = 0; i < length; i += 4) {
     const visAlpha = visible[i + 3] / 255;
     const irAlpha = thermal[i + 3] / 255;
-    if (!visAlpha) continue;
+    const amount = Math.max(0, Math.min(1, daylight));
     const visGray = 0.2126 * visible[i] + 0.7152 * visible[i + 1] + 0.0722 * visible[i + 2];
-    const irGray = 0.2126 * thermal[i] + 0.7152 * thermal[i + 1] + 0.0722 * thermal[i + 2];
-    // Cloud-top IR signal gets more weight; warm land and sea leave the VIS
-    // texture dominant. Bounds keep the grayscale overlay subtle and legible.
-    const opacity = irAlpha * (0.12 + 0.46 * irGray / 255);
-    const gray = irAlpha ? visGray * (1 - opacity) + irGray * opacity : visGray;
-    const value = Math.max(0, Math.min(255, Math.round(gray * visAlpha)));
-    visible[i] = value;
-    visible[i + 1] = value;
-    visible[i + 2] = value;
-    visible[i + 3] = Math.round(visible[i + 3]);
+    for (let channel = 0; channel < 3; channel++) {
+      const ir = thermal[i + channel];
+      const multiplied = visGray * ir / 255;
+      const daytime = visGray * 0.42 + multiplied * 0.58;
+      const value = irAlpha ? ir * (1 - amount) + daytime * amount : visGray;
+      visible[i + channel] = Math.round(Math.max(0, Math.min(255, value)));
+    }
+    visible[i + 3] = Math.round(255 * Math.max(visAlpha, irAlpha));
   }
 }
 
@@ -179,7 +184,7 @@ export function createSatelliteCache({ maxBytes = 256 * 1024 * 1024, maxImages =
       ctx.clearRect(0,0,canvas.width,canvas.height);
       ctx.drawImage(rasters[0].image,0,0);
       const visible=ctx.getImageData(0,0,canvas.width,canvas.height);
-      blendSandwich(visible.data,thermal.data);
+      blendSandwich(visible.data,thermal.data,layers[0].opacity);
       ctx.putImageData(visible,0,0);
     } else {
       rasters.forEach(({ image }, i) => {

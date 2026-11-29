@@ -8,8 +8,8 @@ export function satelliteRegionBounds(domain: [number, number][]): [number, numb
   return south < north && west < east ? [[south, west], [north, east]] : null;
 }
 
-export function regionalSatelliteUrl(wms: string, layer: string, format: string, bounds: [number, number][], time: string, desktop: boolean) {
-  return satelliteUrl(wms, layer, format, bounds, time, desktop ? 2048 : 1280);
+export function regionalSatelliteUrl(wms: string, layer: string, format: string, bounds: [number, number][], time: string, desktop: boolean, style = "") {
+  return satelliteUrl(wms, layer, format, bounds, time, desktop ? 2048 : 1280, style);
 }
 
 /** Cover the viewport with imagery: fitting the whole image would expose its edges. */

@@ -1,6 +1,6 @@
 import { WEBCAMS } from "@/lib/webcams";
 import { useSatelliteStack } from "@/hooks/useSatelliteStack";
-import { satelliteCache, satelliteNeighbors, satelliteStackUrl, satelliteSandwichUrl, sandwichDay } from "@/lib/satelliteImages";
+import { satelliteCache, satelliteNeighbors, satelliteStackUrl, satelliteSandwichUrl, sandwichDaylight } from "@/lib/satelliteImages";
 import { preloadOverlayImage } from "@/lib/overlayImage";
 import { prefetchDpcFrame } from "@/lib/dpcRadar";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -33,6 +33,7 @@ import { quantitativeRadarFrames, useRadarNumericManifest, type RadarPoint } fro
 import MarineControls, { MARINE_LABELS, MarineAttribution } from "@/components/MarineControls";
 import MarineLegend from "@/components/MarineLegend";
 import HydroLegend from "@/components/HydroLegend";
+import SandwichLegend from "@/components/SandwichLegend";
 import { useHydrometers } from "@/lib/hydro";
 import { useMarineCatalog, useMarineVectors } from "@/hooks/useMarine";
 import { marineImageUrl, type MarineForcing, type MarineModel, type MarineParameter } from "@/lib/marine";
@@ -201,10 +202,12 @@ export default function Home() {
   const satRenderBounds = useMemo(() => sat ? satelliteRegionBounds(sat.bounds) : null, [sat]);
   const satUrls = useMemo(() => sat && satRenderBounds ? sat.frames.map((time) =>
     satelliteStackUrl(satQ.catalogs.map((catalog) => {
-      const ir = regionalSatelliteUrl(catalog.wms_url, catalog.layer, catalog.format, satRenderBounds, time, isDesktop);
+      const ir = regionalSatelliteUrl(catalog.wms_url, catalog.layer, catalog.format, satRenderBounds, time, isDesktop,
+        catalog.product === "sandwich" ? "mtg_fd_ir105_hrfi_style_02" : "");
       const visible = catalog.sandwich_visible;
-      const url = visible && sandwichDay(time)
-        ? satelliteSandwichUrl(regionalSatelliteUrl(visible.wms_url, visible.layer, visible.format, satRenderBounds, time, isDesktop), ir)
+      const daylight = visible ? sandwichDaylight(time) : 0;
+      const url = visible && daylight > 0.02
+        ? satelliteSandwichUrl(regionalSatelliteUrl(visible.wms_url, visible.layer, visible.format, satRenderBounds, time, isDesktop), ir, daylight)
         : ir;
       return { url, opacity: satelliteOpacity[catalog.product] ?? 1 };
     }))) : [], [sat, satRenderBounds, satQ.catalogs, satelliteOpacity, isDesktop]);
@@ -461,7 +464,7 @@ export default function Home() {
       index={sIdx} setIndex={selectSatellite} playing={playing} setPlaying={setPlaying} speed={speed} setSpeed={setSpeed}
       loading={!frameReady}
       displayedLabel={shownSat ? `${fmtTime(shownSat.time)}${shownSat.label === sat.label ? "" : ` · ${shownSat.label}`}` : null}
-      legend={satProduct === "rdt" ? <div className="text-[10px] text-slate-200"><span className="mr-1 inline-block h-3 w-3 border-2 border-red-500" />Contorni delle celle convettive identificate dal satellite · RDT (NWC SAF)</div> : satProduct === "cloudtype" ? <details className="text-[10px] text-slate-200"><summary className="cursor-pointer">Legenda Cloud Type RGB · italiano</summary><div className="grid grid-cols-2 gap-1 py-2">{[
+      legend={satProduct === "sandwich" ? <SandwichLegend time={shownSat?.time ?? satFrames[sIdx]} daylight={sandwichDaylight(shownSat?.time ?? satFrames[sIdx] ?? "")} /> : satProduct === "rdt" ? <div className="text-[10px] text-slate-200"><span className="mr-1 inline-block h-3 w-3 border-2 border-red-500" />Contorni delle celle convettive identificate dal satellite · RDT (NWC SAF)</div> : satProduct === "cloudtype" ? <details className="text-[10px] text-slate-200"><summary className="cursor-pointer">Legenda Cloud Type RGB · italiano</summary><div className="grid grid-cols-2 gap-1 py-2">{[
         ["#df2929", "Cirri sottili; rosso più scuro sul mare"],
         ["#ffee35", "Nubi spesse di ghiaccio; ghiaccio alla sommità"],
         ["#6752b3", "Terra emersa (blu/viola)"],

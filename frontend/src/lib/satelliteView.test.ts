@@ -32,4 +32,13 @@ describe("Mediterranean satellite archive", () => {
     const mobile = new URL(regionalSatelliteUrl("https://view.eumetsat.int/ows", "rgb", "image/png", bounds, "2026-11-18T12:00:00Z", false));
     expect(mobile.searchParams.get("width")).toBe("1280");
   });
+
+  it("applies the official IR temperature enhancement only when explicitly requested", () => {
+    const bounds = satelliteRegionBounds([[-80, -80], [80, 80]])!;
+    const wms = "https://view.eumetsat.int/geoserver/mtg_fd/ows";
+    const styled = new URL(regionalSatelliteUrl(wms, "ir105_hrfi", "image/jpeg", bounds, "2026-11-29T10:20:00Z", true, "mtg_fd_ir105_hrfi_style_02"));
+    const normal = new URL(regionalSatelliteUrl(wms, "ir105_hrfi", "image/jpeg", bounds, "2026-11-29T10:20:00Z", true));
+    expect(styled.searchParams.get("styles")).toBe("mtg_fd_ir105_hrfi_style_02");
+    expect(normal.searchParams.get("styles")).toBe("");
+  });
 });
