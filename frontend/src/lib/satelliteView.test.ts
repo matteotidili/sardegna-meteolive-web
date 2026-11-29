@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MEDITERRANEAN_BOUNDS, mercBbox } from "./mapControls";
-import { regionalSatelliteUrl, satelliteRegionBounds, satelliteMinZoom } from "./satelliteView";
+import { regionalSatelliteUrl, satelliteRegionBounds, satelliteViewportBounds, satelliteMinZoom } from "./satelliteView";
 
 describe("Mediterranean satellite archive", () => {
   it("keeps wide and portrait viewports within coverage at the minimum zoom", () => {
@@ -20,7 +20,14 @@ describe("Mediterranean satellite archive", () => {
     expect(satelliteRegionBounds([[55, 0], [65, 20]])).toBeNull();
   });
 
-  it("uses a stable regional request shared by display and archive in both map renderers", () => {
+  it("requests a buffered viewport raster while preserving the full map coverage", () => {
+    const full = satelliteRegionBounds([[-80, -80], [80, 80]])!;
+    const crop = satelliteViewportBounds([[-80, -80], [80, 80]], [42, 12, 38, 7]);
+    expect(crop).toEqual([[37.12, 5.9], [42.88, 13.1]]);
+    expect(satelliteViewportBounds([[-80, -80], [80, 80]], null)).toEqual(full);
+  });
+
+  it("keeps maximum WMS dimensions across desktop and mobile", () => {
     const bounds = satelliteRegionBounds([[-80, -80], [80, 80]])!;
     const request = () => regionalSatelliteUrl("https://view.eumetsat.int/geoserver/test/ows", "rgb", "image/png", bounds, "2026-11-18T12:00:00Z", true);
     const q = new URL(request()).searchParams;
@@ -30,7 +37,7 @@ describe("Mediterranean satellite archive", () => {
     expect(q.get("format")).toBe("image/png");
     expect(q.get("time")).toBe("2026-11-18T12:00:00.000Z");
     const mobile = new URL(regionalSatelliteUrl("https://view.eumetsat.int/ows", "rgb", "image/png", bounds, "2026-11-18T12:00:00Z", false));
-    expect(mobile.searchParams.get("width")).toBe("1280");
+    expect(mobile.searchParams.get("width")).toBe("2048");
   });
 
   it("applies the official IR temperature enhancement only when explicitly requested", () => {

@@ -1,6 +1,6 @@
 import { MEDITERRANEAN_BOUNDS, satelliteUrl } from "./mapControls";
 
-/** One stable regional raster per product/time, independent of map zoom and pan. */
+/** Clamp product coverage to the usable Mediterranean display domain. */
 export function satelliteRegionBounds(domain: [number, number][]): [number, number][] | null {
   const [[s, w], [n, e]] = MEDITERRANEAN_BOUNDS;
   const south = Math.max(s, domain[0][0]), west = Math.max(w, domain[0][1]);
@@ -8,8 +8,27 @@ export function satelliteRegionBounds(domain: [number, number][]): [number, numb
   return south < north && west < east ? [[south, west], [north, east]] : null;
 }
 
+/** Request a high-detail regional image around the current viewport, with a
+ * buffer so small pans do not force a new WMS render. bbox is [N,E,S,W]. */
+export function satelliteViewportBounds(domain: [number, number][], bbox?: [number, number, number, number] | null): [number, number][] | null {
+  const full = satelliteRegionBounds(domain);
+  if (!full || !bbox) return full;
+  const [[south, west], [north, east]] = full;
+  const [viewNorth, viewEast, viewSouth, viewWest] = bbox;
+  const latPad = Math.max((viewNorth - viewSouth) * 0.22, 0.15);
+  const lonPad = Math.max((viewEast - viewWest) * 0.22, 0.2);
+  const result: [number, number][] = [
+    [Math.max(south, viewSouth - latPad), Math.max(west, viewWest - lonPad)],
+    [Math.min(north, viewNorth + latPad), Math.min(east, viewEast + lonPad)],
+  ];
+  return result[0][0] < result[1][0] && result[0][1] < result[1][1] ? result : full;
+}
+
 export function regionalSatelliteUrl(wms: string, layer: string, format: string, bounds: [number, number][], time: string, desktop: boolean, style = "") {
-  return satelliteUrl(wms, layer, format, bounds, time, desktop ? 2048 : 1280, style);
+  // EUMETSAT WMS supports the same 2048 px request on desktop and mobile;
+  // keep native source detail instead of lowering resolution by device class.
+  void desktop;
+  return satelliteUrl(wms, layer, format, bounds, time, 2048, style);
 }
 
 /** Cover the viewport with imagery: fitting the whole image would expose its edges. */

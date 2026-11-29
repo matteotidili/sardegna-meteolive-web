@@ -23,7 +23,7 @@ import { mercatorImage } from "@/lib/mercator";
 import { useLightning } from "@/lib/lightning";
 import { useLiveWind } from "@/lib/liveWind";
 import { DEFAULT_CENTER, DEFAULT_ZOOM, MEDITERRANEAN_BOUNDS, mapControls } from "@/lib/mapControls";
-import { regionalSatelliteUrl, satelliteRegionBounds } from "@/lib/satelliteView";
+import { regionalSatelliteUrl, satelliteRegionBounds, satelliteViewportBounds } from "@/lib/satelliteView";
 import type { Station } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { radarFrameErrorKey, radarFrameKey } from "@/lib/radarFrame";
@@ -199,7 +199,8 @@ export default function Home() {
   const satFrames = sat?.frames ?? [];
   const selectionIndex = satSelection ? satFrames.findIndex((time) => Date.parse(time) >= Date.parse(satSelection.time)) : -1;
   const sIdx = selectionIndex < 0 ? Math.max(0, satFrames.length - 1) : selectionIndex;
-  const satRenderBounds = useMemo(() => sat ? satelliteRegionBounds(sat.bounds) : null, [sat]);
+  const satDomainBounds = useMemo(() => sat ? satelliteRegionBounds(sat.bounds) : null, [sat]);
+  const satRenderBounds = useMemo(() => sat ? satelliteViewportBounds(sat.bounds, bbox) : null, [sat, bbox]);
   const satUrls = useMemo(() => sat && satRenderBounds ? sat.frames.map((time) =>
     satelliteStackUrl(satQ.catalogs.map((catalog) => {
       const ir = regionalSatelliteUrl(catalog.wms_url, catalog.layer, catalog.format, satRenderBounds, time, isDesktop,
@@ -541,7 +542,7 @@ export default function Home() {
       counts={counts} loading={stationsQ.isLoading} />
   );
   const mapProps = {
-    satelliteBounds: satProduct ? satRenderBounds ?? shownSat?.overlay.bounds ?? MEDITERRANEAN_BOUNDS : null,
+    satelliteBounds: satProduct ? satDomainBounds ?? shownSat?.overlay.bounds ?? MEDITERRANEAN_BOUNDS : null,
     basemap, stations: visible, param, selectedId, onSelect: setSelectedId, radar: mapRadarLayer,
     radarPoint: radarLayer ? radarPoint : null,
     onRadarPoint: (point: RadarPoint) => { setRadarPoint(point); setAromePoint(null); },
