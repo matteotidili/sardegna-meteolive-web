@@ -442,8 +442,12 @@ export default function MapView(props: Props) {
       const next = preloadedImageOverlay(image, [[s, w], [n, e]], {
         pane: "weather", opacity: 0, interactive: false, attribution,
       });
-      next.addTo(m);
-      next.once("load", () => {
+      let settled = false;
+      const ready = () => {
+        if (settled) return;
+        settled = true;
+        next.off("load", ready);
+        next.off("error", failed);
         if (!current()) { next.remove(); return; }
         next.setOpacity(cb.current.opacity);
         const previous = aromeRef.current;
@@ -458,7 +462,21 @@ export default function MapView(props: Props) {
           });
         }
         cb.current.onLayerReady(`overlay:${src}`);
-      });
+      };
+      const failed = () => {
+        if (settled) return;
+        settled = true;
+        next.off("load", ready);
+        next.off("error", failed);
+        next.remove();
+        if (current()) cb.current.onLayerReady(`overlay-error:${src}`);
+      };
+      // Register before adding. The preloaded image may already be complete, in
+      // which case Leaflet will not emit another `load` after it enters the map.
+      next.on("load", ready);
+      next.on("error", failed);
+      next.addTo(m);
+      if (image.complete && image.naturalWidth > 0) requestAnimationFrame(ready);
     }).catch(() => {
       if (current()) cb.current.onLayerReady(`overlay-error:${src}`);
     });
