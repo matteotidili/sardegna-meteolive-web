@@ -464,7 +464,7 @@ export default function Home() {
       index={sIdx} setIndex={selectSatellite} playing={playing} setPlaying={setPlaying} speed={speed} setSpeed={setSpeed}
       loading={!frameReady}
       displayedLabel={shownSat ? `${fmtTime(shownSat.time)}${shownSat.label === sat.label ? "" : ` · ${shownSat.label}`}` : null}
-      legend={satProduct === "sandwich" ? <SandwichLegend time={shownSat?.time ?? satFrames[sIdx]} daylight={sandwichDaylight(shownSat?.time ?? satFrames[sIdx] ?? "")} /> : satProduct === "rdt" ? <div className="text-[10px] text-slate-200"><span className="mr-1 inline-block h-3 w-3 border-2 border-red-500" />Contorni delle celle convettive identificate dal satellite · RDT (NWC SAF)</div> : satProduct === "cloudtype" ? <details className="text-[10px] text-slate-200"><summary className="cursor-pointer">Legenda Cloud Type RGB · italiano</summary><div className="grid grid-cols-2 gap-1 py-2">{[
+      legend={satProduct === "sandwich" ? undefined : satProduct === "rdt" ? <div className="text-[10px] text-slate-200"><span className="mr-1 inline-block h-3 w-3 border-2 border-red-500" />Contorni delle celle convettive identificate dal satellite · RDT (NWC SAF)</div> : satProduct === "cloudtype" ? <details className="text-[10px] text-slate-200"><summary className="cursor-pointer">Legenda Cloud Type RGB · italiano</summary><div className="grid grid-cols-2 gap-1 py-2">{[
         ["#df2929", "Cirri sottili; rosso più scuro sul mare"],
         ["#ffee35", "Nubi spesse di ghiaccio; ghiaccio alla sommità"],
         ["#6752b3", "Terra emersa (blu/viola)"],
@@ -572,6 +572,11 @@ export default function Home() {
           <MapView3D key={`3d-${basemap}`} {...mapProps} onUnavailable={() => setMode3d(false)} />
         </Suspense>
         : <MapView key="2d" {...mapProps} liveWind={liveWindOn ? liveWindQ.data?.field ?? null : null} stationArrows={liveWindOn && stationArrowsOn} wind={anim === "arome" && windOn ? windQ.data ?? null : null} />}
+
+      {satProduct === "sandwich" && sat && <SandwichLegend
+        time={shownSat?.time ?? satFrames[sIdx]}
+        daylight={sandwichDaylight(shownSat?.time ?? satFrames[sIdx] ?? "")}
+      />}
 
       {displayedRadar && radarPoint && (
         <div className="pointer-events-none fixed right-3 top-[115px] z-40 w-[min(360px,calc(100vw-24px))] md:right-4 md:top-[92px]">
