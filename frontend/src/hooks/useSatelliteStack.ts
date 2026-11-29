@@ -30,7 +30,5 @@ export function useSatelliteStack(products: string[], enabled: boolean) {
         : catalogs[0].step_minutes,
       daytime_only: catalogs.every((c) => c.daytime_only) };
   }, [catalogs]);
-  const errorQuery = queries.find((query) => query.isError);
-  const error = errorQuery?.error instanceof Error ? errorQuery.error.message : errorQuery?.error ? String(errorQuery.error) : undefined;
-  return { data, catalogs, error, isError: queries.some((q) => q.isError) || (!!catalogs.length && !data), isLoading: queries.some((q) => q.isLoading) };
+  return { data, catalogs, isError: queries.some((q) => q.isError) || (!!catalogs.length && !data), isLoading: queries.some((q) => q.isLoading) };
 }
