@@ -90,6 +90,17 @@ it("keeps the source-published satellite cadence and gaps in the rolling three-h
   expect(frames.at(-1)).toBe("2026-11-28T15:00:00.000Z");
 });
 
+it("does not expand multi-year satellite archives outside the rolling window", () => {
+  const { frames } = satelliteTimes(
+    "2022-03-29T00:00:00Z/2026-11-29T07:30:00Z/PT15M",
+    180,
+    15,
+  );
+  expect(frames).toHaveLength(13);
+  expect(frames[0]).toBe("2026-11-29T04:30:00.000Z");
+  expect(frames.at(-1)).toBe("2026-11-29T07:30:00.000Z");
+});
+
 describe("AROME model-run changes", () => {
   it("reloads raster and wind assets when filenames are reused for a new run", async () => {
     let run = oldRun;

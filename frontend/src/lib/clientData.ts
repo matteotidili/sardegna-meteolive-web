@@ -715,25 +715,34 @@ const SAT: Record<string, [string, string, string, string, number, boolean]> = {
 };
 
 export function satelliteTimes(text: string, retentionMinutes: number, _stepMinutes: number): { frames: string[] } {
-  const instants = new Set<number>();
+  const intervals: { start: number; end: number; step: number }[] = [];
+  const isolated: number[] = [];
+  let latest = Number.NEGATIVE_INFINITY;
   for (const part of text.split(",").map((value) => value.trim()).filter(Boolean)) {
     const [first, last, duration] = part.split("/");
     const start = Date.parse(first ?? "");
     if (!Number.isFinite(start)) continue;
-    if (!last) { instants.add(start); continue; }
+    if (!last) { isolated.push(start); latest = Math.max(latest, start); continue; }
     const end = Date.parse(last);
     const match = duration?.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/);
     if (!Number.isFinite(end) || !match) continue;
     const intervalMs = (Number(match[1] ?? 0) * 3600 + Number(match[2] ?? 0) * 60 + Number(match[3] ?? 0)) * 1000;
     if (intervalMs <= 0 || end < start) continue;
-    // WMS intervals enumerate real source timestamps; never invent timestamps between observations.
-    for (let at = start; at <= end; at += intervalMs) instants.add(at);
+    const lastPublished = start + Math.floor((end - start) / intervalMs) * intervalMs;
+    intervals.push({ start, end: lastPublished, step: intervalMs });
+    latest = Math.max(latest, lastPublished);
   }
-  if (!instants.size) return { frames: [] };
-  const latest = Math.max(...instants);
+  if (!Number.isFinite(latest)) return { frames: [] };
   const cutoff = latest - Math.max(0, retentionMinutes) * 60_000;
-  return { frames: [...instants].filter((at) => at >= cutoff && at <= latest)
-    .sort((a, b) => a - b).map((at) => new Date(at).toISOString()) };
+  const instants = new Set<number>(isolated.filter((at) => at >= cutoff && at <= latest));
+  // Enumerate only source timestamps inside the requested window. EUMETSAT advertises
+  // multi-year ranges, so expanding the entire archive can exhaust the browser stack.
+  for (const { start, end, step } of intervals) {
+    const firstIndex = Math.max(0, Math.ceil((cutoff - start) / step));
+    const lastIndex = Math.floor((Math.min(end, latest) - start) / step);
+    for (let index = firstIndex; index <= lastIndex; index++) instants.add(start + index * step);
+  }
+  return { frames: [...instants].sort((a, b) => a - b).map((at) => new Date(at).toISOString()) };
 }
 
 function satelliteDomain(xml: Document, layer: string): [number, number][] {
