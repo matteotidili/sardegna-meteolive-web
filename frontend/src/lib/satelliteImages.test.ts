@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { createSatelliteCache, satelliteNeighbors, satelliteStackUrl, satelliteSandwichUrl, sandwichDay, sandwichDaylight, blendSandwich, isSatelliteImage } from "./satelliteImages";
+import { createSatelliteCache, satelliteNeighbors, satellitePrefetchOrder, satelliteStackUrl, satelliteSandwichUrl, sandwichDay, sandwichDaylight, blendSandwich, isSatelliteImage } from "./satelliteImages";
 
 const imageUrl = (frame: number) => `https://view.eumetsat.int/test?time=${frame}&width=2048&height=1050`;
 function mockImages(width = 1400, height = 1000, delayedDecodes = 0) {
@@ -97,6 +97,14 @@ it("composes at original dimensions, reuses raw layers between opacities and pre
   expect(satelliteNeighbors(8, 19, -1, false)).toEqual([7, 9]);
   expect(satelliteNeighbors(18, 19, 1, true)).toEqual([0, 1, 17]);
   expect(satelliteNeighbors(8, 19, -1, false, true)).toEqual([]);
+});
+
+it("prefetches every frame in browsing direction for instant historical scrubbing", () => {
+  expect(satellitePrefetchOrder(5, 12, -1)).toHaveLength(11);
+  expect(satellitePrefetchOrder(5, 12, -1).slice(0, 4)).toEqual([4, 6, 3, 7]);
+  expect(satellitePrefetchOrder(5, 12, 1).slice(0, 4)).toEqual([6, 4, 7, 3]);
+  expect(satellitePrefetchOrder(0, 5, -1)).toHaveLength(4);
+  expect(satellitePrefetchOrder(0, 5, -1, true)).toEqual([]);
 });
 
 

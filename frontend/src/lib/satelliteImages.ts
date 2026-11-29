@@ -299,3 +299,18 @@ export function satelliteNeighbors(index: number, length: number, direction: num
     .filter((i) => i !== index);
   return [...new Set(neighbors)];
 }
+
+/** Order the rest of the visible satellite sequence for background decoding.
+ * Start in the direction the user is browsing, then fill the opposite side. */
+export function satellitePrefetchOrder(index: number, length: number, direction: number, saveData = false): number[] {
+  if (length < 2 || saveData) return [];
+  const step = direction < 0 ? -1 : 1;
+  const result: number[] = [];
+  for (let distance = 1; distance < length; distance++) {
+    const primary = (index + step * distance + length) % length;
+    const other = (index - step * distance + length * 2) % length;
+    if (!result.includes(primary)) result.push(primary);
+    if (!result.includes(other)) result.push(other);
+  }
+  return result;
+}

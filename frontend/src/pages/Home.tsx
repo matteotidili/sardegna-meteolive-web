@@ -1,6 +1,6 @@
 import { WEBCAMS } from "@/lib/webcams";
 import { useSatelliteStack } from "@/hooks/useSatelliteStack";
-import { satelliteCache, satelliteNeighbors, satelliteStackUrl, satelliteSandwichUrl, sandwichDaylight } from "@/lib/satelliteImages";
+import { satelliteCache, satellitePrefetchOrder, satelliteStackUrl, satelliteSandwichUrl, sandwichDaylight } from "@/lib/satelliteImages";
 import { preloadOverlayImage } from "@/lib/overlayImage";
 import { prefetchDpcFrame } from "@/lib/dpcRadar";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -361,23 +361,22 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, frameReady, speed, rIdx, lIdx, sIdx, mIdx, currentKey]);
 
-  // Incremental satellite prefetch: keep requests that remain in the rolling
-  // window, cancel only frames that have fallen out, and never restart completed work.
+  // Warm the complete three-hour satellite sequence so historical scrubbing
+  // uses decoded in-memory frames instead of waiting for EUMETSAT WMS renders.
+  // Retain requests while the slider moves; cancel only when product/viewport URLs change.
   useEffect(() => {
     const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
     const conserve = connection?.saveData || connection?.effectiveType?.endsWith("2g");
-    const wanted = new Set(
-      !satProduct || conserve || satUrls.length < 2
-        ? []
-        : [1, 2, 3, 4].map((step) => satUrls[(sIdx + step) % satUrls.length]).filter(Boolean),
-    );
+    const direction = satSelection?.direction ?? -1;
+    const ordered = satellitePrefetchOrder(sIdx, satUrls.length, direction, !!conserve);
+    const wanted = new Set(!satProduct ? [] : ordered.map((index) => satUrls[index]).filter((url): url is string => !!url));
     for (const [url, controller] of prefetching.current) {
       if (!wanted.has(url)) {
         controller.abort();
         prefetching.current.delete(url);
       }
     }
-    for (const url of wanted) {
+    for (const url of ordered.map((index) => satUrls[index]).filter((url): url is string => !!url)) {
       if (prefetching.current.has(url)) continue;
       const controller = new AbortController();
       prefetching.current.set(url, controller);
@@ -385,7 +384,7 @@ export default function Home() {
         if (prefetching.current.get(url) === controller) prefetching.current.delete(url);
       });
     }
-  }, [satProduct, satUrls, sIdx]);
+  }, [satProduct, satUrls, sIdx, satSelection?.direction]);
   useEffect(() => {
     const pending = prefetching.current;
     return () => { for (const controller of pending.values()) controller.abort(); pending.clear(); };
