@@ -23,7 +23,7 @@ import { mercatorImage } from "@/lib/mercator";
 import { useLightning } from "@/lib/lightning";
 import { useLiveWind } from "@/lib/liveWind";
 import { DEFAULT_CENTER, DEFAULT_ZOOM, MEDITERRANEAN_BOUNDS, mapControls } from "@/lib/mapControls";
-import { regionalSatelliteUrl, satelliteRegionBounds, satelliteViewportBounds } from "@/lib/satelliteView";
+import { regionalSatelliteUrl, satelliteRegionBounds } from "@/lib/satelliteView";
 import type { Station } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { radarFrameErrorKey, radarFrameKey } from "@/lib/radarFrame";
@@ -204,7 +204,10 @@ export default function Home() {
   const selectionIndex = satSelection ? satFrames.findIndex((time) => Date.parse(time) >= Date.parse(satSelection.time)) : -1;
   const sIdx = selectionIndex < 0 ? Math.max(0, satFrames.length - 1) : selectionIndex;
   const satDomainBounds = useMemo(() => sat ? satelliteRegionBounds(sat.bounds) : null, [sat]);
-  const satRenderBounds = useMemo(() => sat ? satelliteViewportBounds(sat.bounds, bbox) : null, [sat, bbox]);
+  // Keep a broad raster coverage so zooming out never exposes the rectangular
+  // edge of a Sardinia-only WMS request. The WMS request stays stable across
+  // zoom and pan, avoiding abrupt switches between differently sized rasters.
+  const satRenderBounds = useMemo(() => sat ? satelliteRegionBounds(sat.bounds) : null, [sat]);
   const satUrls = useMemo(() => sat && satRenderBounds ? sat.frames.map((time) =>
     satelliteStackUrl(satQ.catalogs.map((catalog) => {
       const ir = regionalSatelliteUrl(catalog.wms_url, catalog.layer, catalog.format, satRenderBounds, time, isDesktop,
