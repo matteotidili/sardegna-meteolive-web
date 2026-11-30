@@ -1,6 +1,6 @@
 import { webcamLink, type Webcam } from "@/lib/webcams";
 import { useEffect, useRef } from "react";
-import { satelliteMinZoom } from "@/lib/satelliteView";
+import { satelliteBoundsArea, satelliteMinZoom } from "@/lib/satelliteView";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { BASEMAPS, type Basemap, type MapViewState } from "@/components/MapView";
@@ -94,6 +94,7 @@ export default function MapView3D(props: Props) {
   const overlayWatchRef = useRef<(() => void) | null>(null);
   const overlayGroupRef = useRef<string | null>(null);
   const overlayFrontRef = useRef<"overlay" | "overlay-next" | null>(null);
+  const overlayFrontBoundsRef = useRef<[number, number][] | null>(null);
   const marineRafRef = useRef(0);
   const cb = useRef(props);
   cb.current = props;
@@ -381,6 +382,7 @@ export default function MapView3D(props: Props) {
     overlayWatchRef.current?.(); overlayWatchRef.current = null;
     const clear = () => {
       overlayFrontRef.current = null;
+      overlayFrontBoundsRef.current = null;
       for (const id of ["overlay", "overlay-next"]) m.setPaintProperty(id, "raster-opacity", 0);
     };
     if (!ov) {
@@ -391,6 +393,15 @@ export default function MapView3D(props: Props) {
     const nextGroup = ov.group ?? "default";
     if (overlayGroupRef.current !== nextGroup) clear();
     overlayGroupRef.current = nextGroup;
+    const previousFront = overlayFrontRef.current;
+    const previousBounds = overlayFrontBoundsRef.current;
+    const expandingSatellite = nextGroup === "satellite" && !!previousFront && !!previousBounds
+      && satelliteBoundsArea(ov.bounds) > satelliteBoundsArea(previousBounds) * 1.5;
+    if (previousFront) {
+      m.setPaintProperty(previousFront, "raster-opacity-transition", { duration: expandingSatellite ? 180 : 0 });
+      if (expandingSatellite) m.setPaintProperty(previousFront, "raster-opacity", 0);
+      else m.setPaintProperty(previousFront, "raster-opacity", cb.current.opacity);
+    }
     const back = overlayFrontRef.current === "overlay" ? "overlay-next" : "overlay";
     const source = m.getSource(back) as maplibregl.ImageSource;
     const [[s, w], [n, e]] = ov.bounds;
@@ -417,8 +428,13 @@ export default function MapView3D(props: Props) {
         if (event.sourceId !== back || event.sourceDataType !== "metadata" || !current()) return;
         m.off("sourcedata", data);
         if (overlayFrontRef.current) m.setPaintProperty(overlayFrontRef.current, "raster-opacity", 0);
+        m.setPaintProperty(back, "raster-opacity-transition", { duration: expandingSatellite ? 180 : 0 });
         m.setPaintProperty(back, "raster-opacity", cb.current.opacity);
         overlayFrontRef.current = back;
+        overlayFrontBoundsRef.current = ov.bounds;
+        if (expandingSatellite) setTimeout(() => {
+          if (mapRef.current === m && m.getLayer(back)) m.setPaintProperty(back, "raster-opacity-transition", { duration: 0 });
+        }, 220);
         m.on("render", rendered);
         m.triggerRepaint();
       };
