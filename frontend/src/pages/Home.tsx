@@ -136,7 +136,11 @@ export default function Home() {
   const satProduct = anim.startsWith("sat-") ? anim.slice(4) : null;
   const [satellites, setSatellites] = usePersistentState<string[]>("satellite-stack", []);
   const [satelliteOpacity, setSatelliteOpacity] = usePersistentState<Record<string, number>>("satellite-opacity", {});
-  const activeSatellites = useMemo(() => satellites.length ? satellites : satProduct ? [satProduct] : [], [satellites, satProduct]);
+  const activeSatellites = useMemo(() => {
+    const allowed = new Set(SAT_OPTIONS.map(({ key }) => key));
+    const saved = satellites.filter((key) => allowed.has(key));
+    return saved.length ? saved : satProduct && allowed.has(satProduct) ? [satProduct] : [];
+  }, [satellites, satProduct]);
   const satQ = useSatelliteStack(activeSatellites, !!satProduct);
   const toggleSatellite = (key: string) => {
     const selected = satProduct ? activeSatellites : [];

@@ -10,8 +10,7 @@ import { SUBREGIONS_CREDIT } from "@/lib/boundaries";
 export type AnimLayer = "none" | "radar-VMI" | "radar-SRI" | "radar-OPERA" | "arome" | "marine" | `sat-${string}`;
 
 export const SAT_OPTIONS: { key: string; title: string; sub: string }[] = [
-  { key: "eview", title: "MSG European HRV RGB", sub: "Vista europea HRV · passo 15 min" },
-  { key: "airmass", title: "MSG Airmass RGB", sub: "Masse d’aria · giorno e notte · passo 15 min" },
+  { key: "vis06", title: "MTG VIS 0,6 µm · Alta risoluzione", sub: "FCI HRFI · canale visibile · passo nativo" },
   { key: "rdt", title: "RDT · Celle temporalesche", sub: "MSG / NWC SAF · passo 15 min" },
   { key: "truecolour", title: "MTG GeoColour RGB", sub: "FCI · giorno e notte" },
   { key: "cloudtype", title: "MTG Cloud Type RGB", sub: "Tipologia delle nubi · diurno" },

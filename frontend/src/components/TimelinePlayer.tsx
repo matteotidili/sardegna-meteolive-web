@@ -21,20 +21,25 @@ interface Props {
 export default function TimelinePlayer(p: Props) {
   const n = p.labels.length;
   const scrubbing = useRef(false);
-  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const queuedIndex = useRef<number | null>(null);
+  const raf = useRef<number | null>(null);
+  const lastIndex = useRef(p.index);
   if (!n) return null;
-  const index = previewIndex ?? p.index;
+  const index = p.index;
   const step = (d: number) => { p.setPlaying(false); p.setIndex((p.index + d + n) % n, d); };
-  const commitScrub = (value: number) => {
-    if (!scrubbing.current) return;
-    scrubbing.current = false;
-    setPreviewIndex(null);
-    p.setIndex(value, Math.sign(value - p.index));
+  const flushScrub = (value?: number) => {
+    if (raf.current !== null) cancelAnimationFrame(raf.current);
+    raf.current = null;
+    const next = value ?? queuedIndex.current;
+    queuedIndex.current = null;
+    if (next === null || next === undefined) return;
+    const direction = Math.sign(next - lastIndex.current);
+    lastIndex.current = next;
+    p.setIndex(next, direction);
   };
-  const cancelScrub = () => {
-    if (!scrubbing.current) return;
-    scrubbing.current = false;
-    setPreviewIndex(null);
+  const queueScrub = (value: number) => {
+    queuedIndex.current = value;
+    if (raf.current === null) raf.current = requestAnimationFrame(() => flushScrub());
   };
   return (
     <div data-testid="timeline-player" className="hud-in pointer-events-auto rounded-2xl border border-slate-800 bg-slate-900/95 p-3 text-slate-100 shadow-2xl shadow-black/60 backdrop-blur-xl">
@@ -58,17 +63,18 @@ export default function TimelinePlayer(p: Props) {
         <input data-testid="radar-timeline-slider" type="range" min={0} max={n - 1} step={1} value={index}
           onPointerDown={(e) => {
             scrubbing.current = true;
-            setPreviewIndex(Number(e.currentTarget.value));
+            lastIndex.current = p.index;
+            queuedIndex.current = Number(e.currentTarget.value);
+            e.currentTarget.setPointerCapture(e.pointerId);
             p.setPlaying(false);
           }}
-          onPointerUp={(e) => commitScrub(Number(e.currentTarget.value))}
-          onPointerCancel={cancelScrub}
-          onLostPointerCapture={cancelScrub}
-          onBlur={cancelScrub}
+          onPointerUp={(e) => { if (scrubbing.current) { scrubbing.current = false; flushScrub(Number(e.currentTarget.value)); } }}
+          onPointerCancel={() => { scrubbing.current = false; flushScrub(); }}
+          onLostPointerCapture={() => { if (scrubbing.current) { scrubbing.current = false; flushScrub(); } }}
           onChange={(e) => {
             const value = Number(e.target.value);
             p.setPlaying(false);
-            if (scrubbing.current) setPreviewIndex(value);
+            if (scrubbing.current) queueScrub(value);
             else p.setIndex(value);
           }}
           className="meteo-range mx-1 flex-1" aria-label="Timeline" aria-valuetext={p.labels[index]} />
