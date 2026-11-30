@@ -196,7 +196,11 @@ export default function MapView3D(props: Props) {
       queueMarineVectors();
     };
     m.on("moveend", emit);
-    m.on("zoomend", () => syncSubLabels());
+    m.on("zoomend", () => {
+      syncSubLabels();
+      const bb = m.getBounds(), r = (v: number) => Math.round(v * 10) / 10;
+      cb.current.onBounds([r(bb.getNorth()), r(bb.getEast()), r(bb.getSouth()), r(bb.getWest())]);
+    });
     m.on("resize", queueMarineVectors);
     m.on("click", (e) => {
       if ((e.originalEvent.target as HTMLElement).closest(".stn")) return;
