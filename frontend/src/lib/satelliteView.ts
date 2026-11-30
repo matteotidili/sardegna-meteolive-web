@@ -24,6 +24,31 @@ export function satelliteViewportBounds(domain: [number, number][], bbox?: [numb
   return result[0][0] < result[1][0] && result[0][1] < result[1][1] ? result : full;
 }
 
+/** Select a buffered, quantized high-detail request only when the viewport is
+ * materially smaller than the stable panorama. The HRFI visible layer stays
+ * on its already-optimized native-resolution request. */
+export function satelliteDetailBounds(
+  product: string,
+  domain: [number, number][],
+  bbox: [number, number, number, number] | null | undefined,
+  zoom: number,
+): [number, number][] | null {
+  if (product === "vis06" || zoom < 5.5 || !bbox) return null;
+  const full = satelliteRegionBounds(domain);
+  const crop = satelliteViewportBounds(domain, bbox);
+  if (!full || !crop || satelliteBoundsArea(crop) >= satelliteBoundsArea(full) * 0.58) return null;
+  // Stable 0.25° grid prevents tiny pans from producing a new WMS/cache key.
+  const [[s, w], [n, e]] = crop;
+  const snapDown = (v: number) => Math.floor(v * 4) / 4;
+  const snapUp = (v: number) => Math.ceil(v * 4) / 4;
+  const [[fs, fw], [fn, fe]] = full;
+  const result: [number, number][] = [
+    [Math.max(fs, snapDown(s)), Math.max(fw, snapDown(w))],
+    [Math.min(fn, snapUp(n)), Math.min(fe, snapUp(e))],
+  ];
+  return satelliteBoundsArea(result) < satelliteBoundsArea(full) * 0.58 ? result : null;
+}
+
 /** Projected area used to detect when a detail crop is being replaced by a wider view. */
 export function satelliteBoundsArea(bounds: [number, number][]): number {
   const [[south, west], [north, east]] = bounds;

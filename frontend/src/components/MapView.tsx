@@ -70,7 +70,7 @@ interface Props {
   onRadarPoint: (p: RadarPoint) => void;
   aromePointEnabled: boolean;
   onAromePoint: (p: RadarPoint) => void;
-  overlay: { url: string; bounds: [number, number][]; warp: boolean; attribution: string; group?: string } | null;
+  overlay: { url: string; bounds: [number, number][]; warp: boolean; attribution: string; group?: string; detail?: { url: string; bounds: [number, number][] } } | null;
   marineVectors: GeoJSON.FeatureCollection | null;
   wind: WindField | null;
   strokes: Stroke[] | null;
@@ -110,6 +110,10 @@ export default function MapView(props: Props) {
   const aromeRef = useRef<L.ImageOverlay | null>(null);
   const aromeBackRef = useRef<L.ImageOverlay | null>(null);
   const aromeTokenRef = useRef(0);
+  const satDetailRef = useRef<L.ImageOverlay | null>(null);
+  const satDetailUrlRef = useRef<string | null>(null);
+  const satBaseReadyUrlRef = useRef<string | null>(null);
+  const satDetailTokenRef = useRef(0);
   const overlayGroupRef = useRef<string | null>(null);
   const firesRef = useRef<L.LayerGroup | null>(null);
   const webcamsRef = useRef<L.LayerGroup | null>(null);
@@ -419,6 +423,8 @@ export default function MapView(props: Props) {
   const overlayUrl = props.overlay?.url;
   const overlayGroup = props.overlay?.group;
   const overlayBounds = props.overlay?.bounds.flat().join(",");
+  const detailUrl = props.overlay?.detail?.url;
+  const detailBounds = props.overlay?.detail?.bounds.flat().join(",");
   useEffect(() => {
     const m = mapRef.current;
     if (!m) return;
@@ -436,6 +442,7 @@ export default function MapView(props: Props) {
       aromeRef.current?.remove(); aromeRef.current = null;
       aromeBackRef.current?.remove(); aromeBackRef.current = null;
     }
+    if (nextGroup === "satellite") satBaseReadyUrlRef.current = null;
     overlayGroupRef.current = nextGroup;
     const previousSatellite = nextGroup === "satellite" ? aromeRef.current : null;
     const previousBounds = previousSatellite?.getBounds();
@@ -469,6 +476,10 @@ export default function MapView(props: Props) {
         const previous = aromeRef.current;
         aromeRef.current = next;
         aromeBackRef.current = previous;
+        if (nextGroup === "satellite") {
+          satBaseReadyUrlRef.current = src;
+          if (satDetailUrlRef.current === cb.current.overlay?.detail?.url) satDetailRef.current?.setOpacity(cb.current.opacity);
+        }
         if (previous) {
           requestAnimationFrame(() => {
             if (aromeRef.current === next) {
@@ -508,7 +519,50 @@ export default function MapView(props: Props) {
   }, [overlayUrl, overlayGroup, overlayBounds, props.overlay?.warp]);
 
   useEffect(() => {
+    const m = mapRef.current;
+    const detail = cb.current.overlay?.detail;
+    const token = ++satDetailTokenRef.current;
+    satDetailRef.current?.setOpacity(0);
+    if (!m || !detail || cb.current.overlay?.group !== "satellite") {
+      satDetailRef.current?.remove(); satDetailRef.current = null;
+      satDetailUrlRef.current = null;
+      return;
+    }
+    const [[s, w], [n, e]] = detail.bounds;
+    const controller = new AbortController();
+    const current = () => !controller.signal.aborted && token === satDetailTokenRef.current
+      && mapRef.current === m && cb.current.overlay?.detail?.url === detail.url;
+    void preloadOverlayImage(detail.url, controller.signal).then((image) => {
+      if (!current()) return;
+      const next = preloadedImageOverlay(image, [[s, w], [n, e]], {
+        pane: "weather", opacity: 0, interactive: false,
+      });
+      let settled = false;
+      const ready = () => {
+        if (settled) return;
+        settled = true; next.off("load", ready); next.off("error", failed);
+        if (!current()) { next.remove(); return; }
+        next.setOpacity(satBaseReadyUrlRef.current === cb.current.overlay?.url ? cb.current.opacity : 0);
+        const previous = satDetailRef.current;
+        satDetailRef.current = next;
+        satDetailUrlRef.current = detail.url;
+        if (previous) requestAnimationFrame(() => {
+          if (satDetailRef.current === next) previous.remove();
+        });
+      };
+      const failed = () => {
+        if (settled) return;
+        settled = true; next.off("load", ready); next.off("error", failed); next.remove();
+      };
+      next.on("load", ready); next.on("error", failed); next.addTo(m);
+      if (image.complete && image.naturalWidth > 0) requestAnimationFrame(ready);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [detailUrl, detailBounds, overlayGroup]);
+
+  useEffect(() => {
     aromeRef.current?.setOpacity(props.opacity);
+    satDetailRef.current?.setOpacity(props.opacity);
   }, [props.opacity]);
 
   useEffect(() => {

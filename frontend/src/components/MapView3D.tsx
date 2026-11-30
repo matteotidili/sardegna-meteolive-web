@@ -62,7 +62,7 @@ interface Props {
   radar: { product: string; time: string } | null;
   radarPoint: RadarPoint | null;
   onRadarPoint: (point: RadarPoint) => void;
-  overlay: { url: string; bounds: [number, number][]; warp: boolean; attribution: string; group?: string } | null;
+  overlay: { url: string; bounds: [number, number][]; warp: boolean; attribution: string; group?: string; detail?: { url: string; bounds: [number, number][] } } | null;
   marineVectors: GeoJSON.FeatureCollection | null;
   opacity: number;
   onLayerReady: (key: string) => void;
@@ -95,6 +95,12 @@ export default function MapView3D(props: Props) {
   const overlayGroupRef = useRef<string | null>(null);
   const overlayFrontRef = useRef<"overlay" | "overlay-next" | null>(null);
   const overlayFrontBoundsRef = useRef<[number, number][] | null>(null);
+  const detailFrontRef = useRef<"overlay-detail" | "overlay-detail-next" | null>(null);
+  const detailFrontUrlRef = useRef<string | null>(null);
+  const satelliteBaseReadyUrlRef = useRef<string | null>(null);
+  const detailLoadRef = useRef<AbortController | null>(null);
+  const detailWatchRef = useRef<(() => void) | null>(null);
+  const detailTokenRef = useRef(0);
   const marineRafRef = useRef(0);
   const cb = useRef(props);
   cb.current = props;
@@ -136,6 +142,11 @@ export default function MapView3D(props: Props) {
       // terrain only after load: an easing frame before the DEM exists crashes MapLibre's elevation lookup
       m.setTerrain({ source: "terrain", exaggeration: 1.6 });
       for (const id of ["overlay", "overlay-next"]) {
+        m.addSource(id, { type: "image", url: EMPTY_OVERLAY, coordinates: [[0, 1], [1, 1], [1, 0], [0, 0]] });
+        m.addLayer({ id, type: "raster", source: id, paint: { "raster-opacity": 0, "raster-fade-duration": 0, "raster-resampling": "linear" } }, b.labels ? "labels" : undefined);
+        m.setPaintProperty(id, "raster-opacity-transition", { duration: 0 });
+      }
+      for (const id of ["overlay-detail", "overlay-detail-next"]) {
         m.addSource(id, { type: "image", url: EMPTY_OVERLAY, coordinates: [[0, 1], [1, 1], [1, 0], [0, 0]] });
         m.addLayer({ id, type: "raster", source: id, paint: { "raster-opacity": 0, "raster-fade-duration": 0, "raster-resampling": "linear" } }, b.labels ? "labels" : undefined);
         m.setPaintProperty(id, "raster-opacity-transition", { duration: 0 });
@@ -227,6 +238,8 @@ export default function MapView3D(props: Props) {
       readyRef.current = false;
       ++tokenRef.current;
       overlayLoadRef.current?.abort(); overlayLoadRef.current = null;
+      detailLoadRef.current?.abort(); detailLoadRef.current = null;
+      detailWatchRef.current?.(); detailWatchRef.current = null;
       overlayWatchRef.current?.(); overlayWatchRef.current = null;
       cancelAnimationFrame(marineRafRef.current); marineRafRef.current = 0;
       radarPointRef.current?.remove(); radarPointRef.current = null;
@@ -273,7 +286,7 @@ export default function MapView3D(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [satelliteBoundsKey]);
 
-  function syncAll() { syncMarkers(); syncOverlay(); syncRadar(); syncRadarPoint(); syncGeo(); syncHydro(); syncWebcams(); syncBounds(); syncSubregions(); syncMunicipal(); syncMarineVectors(); }
+  function syncAll() { syncMarkers(); syncOverlay(); syncSatelliteDetail(); syncRadar(); syncRadarPoint(); syncGeo(); syncHydro(); syncWebcams(); syncBounds(); syncSubregions(); syncMunicipal(); syncMarineVectors(); }
 
   function queueMarineVectors() {
     if (marineRafRef.current) return;
@@ -391,6 +404,7 @@ export default function MapView3D(props: Props) {
       return;
     }
     const nextGroup = ov.group ?? "default";
+    if (nextGroup === "satellite") satelliteBaseReadyUrlRef.current = null;
     if (overlayGroupRef.current !== nextGroup) clear();
     overlayGroupRef.current = nextGroup;
     const previousFront = overlayFrontRef.current;
@@ -432,6 +446,11 @@ export default function MapView3D(props: Props) {
         m.setPaintProperty(back, "raster-opacity", cb.current.opacity);
         overlayFrontRef.current = back;
         overlayFrontBoundsRef.current = ov.bounds;
+        if (nextGroup === "satellite") {
+          satelliteBaseReadyUrlRef.current = ov.url;
+          if (detailFrontUrlRef.current === cb.current.overlay?.detail?.url && detailFrontRef.current)
+            m.setPaintProperty(detailFrontRef.current, "raster-opacity", cb.current.opacity);
+        }
         if (expandingSatellite) setTimeout(() => {
           if (mapRef.current === m && m.getLayer(back)) m.setPaintProperty(back, "raster-opacity-transition", { duration: 0 });
         }, 220);
@@ -459,6 +478,58 @@ export default function MapView3D(props: Props) {
       if (overlayLoadRef.current === controller) overlayLoadRef.current = null;
       if (current()) cb.current.onLayerReady(`overlay-error:${ov.url}`);
     });
+  }
+
+  function syncSatelliteDetail() {
+    const m = mapRef.current, detail = cb.current.overlay?.detail;
+    if (!m || !readyRef.current) return;
+    const token = ++detailTokenRef.current;
+    detailLoadRef.current?.abort(); detailLoadRef.current = null;
+    detailWatchRef.current?.(); detailWatchRef.current = null;
+    if (detailFrontRef.current) m.setPaintProperty(detailFrontRef.current, "raster-opacity", 0);
+    if (!detail || cb.current.overlay?.group !== "satellite") {
+      detailFrontRef.current = null;
+      detailFrontUrlRef.current = null;
+      for (const id of ["overlay-detail", "overlay-detail-next"]) m.setPaintProperty(id, "raster-opacity", 0);
+      return;
+    }
+    const front = detailFrontRef.current;
+    const back = front === "overlay-detail" ? "overlay-detail-next" : "overlay-detail";
+    const source = m.getSource(back) as maplibregl.ImageSource;
+    const [[s, w], [n, e]] = detail.bounds;
+    const controller = new AbortController(); detailLoadRef.current = controller;
+    const current = () => !controller.signal.aborted && token === detailTokenRef.current && mapRef.current === m
+      && cb.current.overlay?.detail?.url === detail.url;
+    void preloadOverlayImage(detail.url, controller.signal).then((image) => {
+      if (!current()) return;
+      const url = `meteo-overlay://image/${++overlayImageSequence}`;
+      overlayImages.set(url, image);
+      let finished = false;
+      const finish = (ok: boolean) => {
+        if (finished || !current()) return;
+        finished = true; unwatch();
+        if (detailWatchRef.current === unwatch) detailWatchRef.current = null;
+        if (detailLoadRef.current === controller) detailLoadRef.current = null;
+        if (ok) detailFrontRef.current = back;
+      };
+      const rendered = () => finish(true);
+      const data = (event: { sourceId?: string; sourceDataType?: string }) => {
+        if (event.sourceId !== back || event.sourceDataType !== "metadata" || !current()) return;
+        m.off("sourcedata", data);
+        if (detailFrontRef.current) m.setPaintProperty(detailFrontRef.current, "raster-opacity", 0);
+        m.setPaintProperty(back, "raster-opacity", satelliteBaseReadyUrlRef.current === cb.current.overlay?.url ? cb.current.opacity : 0);
+        detailFrontUrlRef.current = detail.url;
+        m.on("render", rendered); m.triggerRepaint();
+      };
+      const error = (event: { sourceId?: string; error?: Error }) => {
+        if (event.sourceId === back && event.error?.name !== "AbortError") finish(false);
+      };
+      const timer = setTimeout(() => finish(false), 20_000);
+      const unwatch = () => { clearTimeout(timer); overlayImages.delete(url); m.off("render", rendered); m.off("sourcedata", data); m.off("error", error); };
+      detailWatchRef.current = unwatch; m.on("sourcedata", data); m.on("error", error);
+      try { source.updateImage({ url, coordinates: [[w, n], [e, n], [e, s], [w, s]] }); }
+      catch { finish(false); }
+    }).catch(() => { if (detailLoadRef.current === controller) detailLoadRef.current = null; });
   }
 
   function syncRadarPoint() {
@@ -529,6 +600,7 @@ export default function MapView3D(props: Props) {
 
   useEffect(syncMarkers, [props.stations, props.param, props.selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(syncOverlay, [props.overlay?.url, props.overlay?.group, props.overlay?.bounds.flat().join(","), props.overlay?.warp]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(syncSatelliteDetail, [props.overlay?.detail?.url, props.overlay?.detail?.bounds.flat().join(","), props.overlay?.group]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(syncMarineVectors, [props.marineVectors]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(syncRadar, [props.radar?.product, props.radar?.time]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(syncRadarPoint, [props.radarPoint, props.radar?.product]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MEDITERRANEAN_BOUNDS, mercBbox } from "./mapControls";
-import { regionalSatelliteUrl, satelliteRegionBounds, satelliteViewportBounds, satelliteMinZoom } from "./satelliteView";
+import { regionalSatelliteUrl, satelliteDetailBounds, satelliteRegionBounds, satelliteViewportBounds, satelliteMinZoom } from "./satelliteView";
 
 describe("Mediterranean satellite archive", () => {
   it("keeps wide and portrait viewports within coverage at the minimum zoom", () => {
@@ -25,6 +25,16 @@ describe("Mediterranean satellite archive", () => {
     const crop = satelliteViewportBounds([[-80, -80], [80, 80]], [42, 12, 38, 7]);
     expect(crop).toEqual([[37.12, 5.9], [42.88, 13.1]]);
     expect(satelliteViewportBounds([[-80, -80], [80, 80]], null)).toEqual(full);
+  });
+
+  it("requests quantized zoom detail for other satellites, but never for MTG VIS HRFI", () => {
+    const domain: [number, number][] = [[-80, -80], [80, 80]];
+    const bbox: [number, number, number, number] = [42, 12, 38, 7];
+    const detail = satelliteDetailBounds("ir105", domain, bbox, 7);
+    expect(detail).not.toBeNull();
+    expect(detail).toEqual(satelliteDetailBounds("ir105", domain, bbox, 7));
+    expect(satelliteDetailBounds("vis06", domain, bbox, 7)).toBeNull();
+    expect(satelliteDetailBounds("ir105", domain, bbox, 4)).toBeNull();
   });
 
   it("keeps maximum WMS dimensions across desktop and mobile", () => {
