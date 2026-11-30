@@ -24,6 +24,13 @@ export function satelliteViewportBounds(domain: [number, number][], bbox?: [numb
   return result[0][0] < result[1][0] && result[0][1] < result[1][1] ? result : full;
 }
 
+/** Projected area used to detect when a detail crop is being replaced by a wider view. */
+export function satelliteBoundsArea(bounds: [number, number][]): number {
+  const [[south, west], [north, east]] = bounds;
+  const mercatorY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
+  return Math.max(0, (east - west) * (mercatorY(north) - mercatorY(south)));
+}
+
 export function regionalSatelliteUrl(wms: string, layer: string, format: string, bounds: [number, number][], time: string, desktop: boolean, style = "") {
   // EUMETSAT WMS supports the same 2048 px request on desktop and mobile;
   // keep native source detail instead of lowering resolution by device class.
