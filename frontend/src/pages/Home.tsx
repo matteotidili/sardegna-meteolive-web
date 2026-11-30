@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 13397)
-Total output lines: 750
-
 import { WEBCAMS } from "@/lib/webcams";
 import { useSatelliteStack } from "@/hooks/useSatelliteStack";
 import { satelliteCache, satellitePrefetchOrder, satelliteStackUrl, satelliteSandwichUrl, sandwichDaylight } from "@/lib/satelliteImages";
@@ -357,7 +354,109 @@ export default function Home() {
 
   // Preload the next DPC scan's visible tiles through the same image cache as the layer.
   useEffect(() => {
-    if (!radarProduct || radarP…1397 tokens truncated…AromePoint(aromePointRequest);
+    if (!radarProduct || radarProduct === "OPERA" || !radarFrames.length) return;
+    const controller = new AbortController();
+    const nextFrames = [1, 2].map((step) => radarFrames[(rIdx + step) % radarFrames.length]);
+    void Promise.allSettled(nextFrames.map((time) => prefetchDpcFrame(radarProduct, time, bbox ?? [48, 20, 35, 5])));
+    return () => controller.abort();
+  }, [radarProduct, radarFrames, rIdx, bbox]);
+
+  // Prepare the next frame before changing the selected timestamp.
+  useEffect(() => {
+    if (!playing || !frameReady) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    const controller = new AbortController();
+    const marineNext = marineUrl ? (mIdx + 1) % marineFrames.length : -1;
+    const aromeNext = aromeUrl ? (lIdx + 1) % aromeFrames.length : -1;
+    const nextUrl = marineUrl ? marineUrlAt(marineNext) : aromeUrl ? aromeUrlAt(aromeNext) : null;
+    const prepare = async () => {
+      if (marineUrl && nextUrl) await preloadOverlayImage(nextUrl, controller.signal);
+      else if (aromeUrl && nextUrl && arome) {
+        const projected = await mercatorImage(nextUrl, arome.bounds[0][0], arome.bounds[1][0]);
+        if (projected) await preloadOverlayImage(projected, controller.signal);
+      } else if (satFrames.length > 1) {
+        const url = satUrls[(sIdx + 1) % satUrls.length];
+        if (url) await satelliteCache.prefetch(url, controller.signal);
+      }
+      if (cancelled) return;
+      timer = window.setTimeout(() => {
+        if (cancelled) return;
+        if (marineUrl) setMarineIdx(marineNext);
+        else if (radarLayer) setRadarIdx((rIdx + 1) % radarFrames.length);
+        else if (aromeUrl) setLeadIdx(aromeNext);
+        else if (satFrames.length) selectSatellite((sIdx + 1) % satFrames.length, 1);
+      }, Math.max(0, BASE_DELAY / speed));
+    };
+    void prepare().catch(() => {});
+    return () => { cancelled = true; controller.abort(); if (timer !== undefined) window.clearTimeout(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, frameReady, speed, rIdx, lIdx, sIdx, mIdx, currentKey]);
+
+  // Warm the complete three-hour satellite sequence so historical scrubbing
+  // uses decoded in-memory frames instead of waiting for EUMETSAT WMS renders.
+  // Retain requests while the slider moves; cancel only when product/viewport URLs change.
+  useEffect(() => {
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    const conserve = connection?.saveData || connection?.effectiveType?.endsWith("2g");
+    const direction = satSelection?.direction ?? -1;
+    const ordered = satellitePrefetchOrder(sIdx, satUrls.length, direction, !!conserve);
+    // Keep an in-flight prefetch alive if the slider lands on that frame;
+    // the visible overlay will join/promote the same cache entry.
+    const wanted = new Set(satProduct ? satUrls : []);
+    for (const [url, controller] of prefetching.current) {
+      if (!wanted.has(url)) {
+        controller.abort();
+        prefetching.current.delete(url);
+      }
+    }
+    for (const url of ordered.map((index) => satUrls[index]).filter((url): url is string => !!url)) {
+      if (prefetching.current.has(url)) continue;
+      const controller = new AbortController();
+      prefetching.current.set(url, controller);
+      void satelliteCache.prefetch(url, controller.signal).catch(() => {}).finally(() => {
+        if (prefetching.current.get(url) === controller) prefetching.current.delete(url);
+      });
+    }
+  }, [satProduct, satUrls, sIdx, satSelection?.direction]);
+  useEffect(() => {
+    const pending = prefetching.current;
+    return () => { for (const controller of pending.values()) controller.abort(); pending.clear(); };
+  }, []);
+
+  useEffect(() => {
+    if (anim !== "arome" || !arome || !aromeFrames.length) return;
+    const controller = new AbortController();
+    const urls = [1, 2].map((step) => aromeUrlAt((lIdx + step) % aromeFrames.length)).filter((url): url is string => !!url);
+    const jobs = urls.map(async (url) => {
+      const projected = await mercatorImage(url, arome.bounds[0][0], arome.bounds[1][0]);
+      if (projected && !controller.signal.aborted) await preloadOverlayImage(projected, controller.signal);
+    });
+    void Promise.allSettled(jobs);
+    return () => controller.abort();
+  }, [anim, arome, aromeFrames.length, lIdx, aromeUrlAt]);
+
+  const pick = (s: Station) => {
+    setSelectedId(s.id);
+    setFlyTo({ lat: s.lat, lon: s.lon, seq: Date.now() });
+    if (!isDesktop) setSheet("none");
+  };
+
+  const aromeMeta = arome?.parameters.find((p) => p.key === aromeParam);
+  const aromePointStops = aromeParam === AROME_PRECIP_KEY ? arome?.hourly_precip_stops : aromeMeta?.stops;
+  const aromePointRequest = useMemo(() => {
+    if (!aromePoint || anim !== "arome" || !aromeUrl || readyKey !== `overlay:${aromeUrl}` || !arome || !aromePointStops?.length) return null;
+    return {
+      ...aromePoint, url: aromeUrl, bounds: arome.bounds, key: aromeParam,
+      label: aromeParam === AROME_PRECIP_KEY ? "Precipitazione oraria" : aromeMeta?.label ?? aromeParam,
+      unit: aromeParam === AROME_PRECIP_KEY ? "mm" : aromeMeta?.unit ?? "",
+      stops: aromePointStops,
+      maskUrl: aromeParam === AROME_PRECIP_KEY
+        ? arome.product_url_template.replace("{parameter}", "t2m").replace("{lead}", String(aromeFrames[lIdx]?.lead_hours ?? 0).padStart(2, "0"))
+        : undefined,
+    };
+  }, [aromePoint, anim, aromeUrl, readyKey, arome, aromeParam, aromePointStops, aromeMeta, aromeFrames, lIdx]);
+  const aromePointQ = useAromePoint(aromePointRequest);
   const timeline = marineOn ? marine && marineUrl ? (
     <TimelinePlayer
       title={`${marine.model === "ww3" ? "WW3 MEDITA" : `SHYFEM · ${marine.forcing === "ICON" ? "ICON-2I" : marine.forcing}`} · ${MARINE_LABELS[marineParam].short} (${MARINE_LABELS[marineParam].unit})`}
