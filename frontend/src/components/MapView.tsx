@@ -179,6 +179,8 @@ export default function MapView(props: Props) {
       // larger viewport image loads, even if its timestamp did not change.
       const overlay = aromeRef.current;
       if (overlay) overlay.setBounds(overlay.getBounds());
+      // Refresh viewport bounds after zoom even when Leaflet emits no moveend.
+      emitBounds();
     });
     m.on("moveend", () => {
       if (mapRef.current !== m) return;
