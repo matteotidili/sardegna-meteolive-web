@@ -1,6 +1,6 @@
 import { webcamLink, type Webcam } from "@/lib/webcams";
 import { useEffect, useRef } from "react";
-import { satelliteMinZoom } from "@/lib/satelliteView";
+import { satelliteBoundsArea, satelliteMinZoom } from "@/lib/satelliteView";
 import { radarFrameKey } from "@/lib/radarFrame";
 import type { RadarPoint } from "@/lib/radarPoint";
 import L from "leaflet";
@@ -437,6 +437,19 @@ export default function MapView(props: Props) {
       aromeBackRef.current?.remove(); aromeBackRef.current = null;
     }
     overlayGroupRef.current = nextGroup;
+    const previousSatellite = nextGroup === "satellite" ? aromeRef.current : null;
+    const previousBounds = previousSatellite?.getBounds();
+    const previousArea = previousBounds
+      ? satelliteBoundsArea([[previousBounds.getSouth(), previousBounds.getWest()], [previousBounds.getNorth(), previousBounds.getEast()]])
+      : 0;
+    const expandingSatellite = previousArea > 0 && satelliteBoundsArea(props.overlay.bounds) > previousArea * 1.5;
+    if (expandingSatellite && previousSatellite) {
+      const image = previousSatellite.getElement();
+      if (image) image.style.transition = "opacity 180ms ease-out";
+      requestAnimationFrame(() => {
+        if (aromeRef.current === previousSatellite) previousSatellite.setOpacity(0);
+      });
+    }
     const controller = new AbortController();
     const current = () => !controller.signal.aborted && token === aromeTokenRef.current && mapRef.current === m && cb.current.overlay?.url === src;
     void preloadOverlayImage(warp ? mercatorImage(src, s, n) : src, controller.signal).then((image) => {
@@ -451,6 +464,7 @@ export default function MapView(props: Props) {
         next.off("load", ready);
         next.off("error", failed);
         if (!current()) { next.remove(); return; }
+        if (expandingSatellite && next.getElement()) next.getElement()!.style.transition = "opacity 180ms ease-in";
         next.setOpacity(cb.current.opacity);
         const previous = aromeRef.current;
         aromeRef.current = next;
@@ -482,7 +496,14 @@ export default function MapView(props: Props) {
     }).catch(() => {
       if (current()) cb.current.onLayerReady(`overlay-error:${src}`);
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (expandingSatellite && previousSatellite && aromeRef.current === previousSatellite) {
+        const image = previousSatellite.getElement();
+        if (image) image.style.transition = "";
+        previousSatellite.setOpacity(cb.current.opacity);
+      }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [overlayUrl, overlayGroup, overlayBounds, props.overlay?.warp]);
 
