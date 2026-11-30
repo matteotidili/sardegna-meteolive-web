@@ -369,7 +369,9 @@ export default function Home() {
     const conserve = connection?.saveData || connection?.effectiveType?.endsWith("2g");
     const direction = satSelection?.direction ?? -1;
     const ordered = satellitePrefetchOrder(sIdx, satUrls.length, direction, !!conserve);
-    const wanted = new Set(!satProduct ? [] : ordered.map((index) => satUrls[index]).filter((url): url is string => !!url));
+    // Keep an in-flight prefetch alive if the slider lands on that frame;
+    // the visible overlay will join/promote the same cache entry.
+    const wanted = new Set(satProduct ? satUrls : []);
     for (const [url, controller] of prefetching.current) {
       if (!wanted.has(url)) {
         controller.abort();

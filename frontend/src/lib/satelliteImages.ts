@@ -1,3 +1,8 @@
+import { blendSandwich } from "./satelliteBlend";
+import { persistentSatelliteFrames, type PersistentSatelliteFrames } from "./persistentSatelliteFrames";
+
+export { blendSandwich } from "./satelliteBlend";
+
 // The key is the complete original GetMap URL, including product, time,
 // projection, bounds, format and dimensions. A stack has its own opacity key.
 export const isSatelliteImage = (url: string) => url.startsWith("https://view.eumetsat.int/") || (url.startsWith("satellite-stack:") || url.startsWith("satellite-sandwich:"));
@@ -40,37 +45,6 @@ function layersOf(url: string): Layer[] | null {
   return prefix ? JSON.parse(url.slice(prefix.length)) as Layer[] : null;
 }
 
-/** Composite with the EUMETSAT IR10.5 style 02 enhancement.
- * The server maps calibrated brightness temperature to its fixed color palette;
- * the browser combines those colors with the co-registered grayscale VIS image.
- */
-export function blendSandwich(visible: Uint8ClampedArray, thermal: Uint8ClampedArray, daylight = 1) {
-  const length = Math.min(visible.length, thermal.length);
-  for (let i = 0; i < length; i += 4) {
-    const visAlpha = visible[i + 3] / 255;
-    const irAlpha = thermal[i + 3] / 255;
-    const amount = Math.max(0, Math.min(1, daylight));
-    if (!visAlpha && irAlpha) {
-      visible[i] = thermal[i];
-      visible[i + 1] = thermal[i + 1];
-      visible[i + 2] = thermal[i + 2];
-      visible[i + 3] = thermal[i + 3];
-      continue;
-    }
-    const visGray = 0.2126 * visible[i] + 0.7152 * visible[i + 1] + 0.0722 * visible[i + 2];
-    for (let channel = 0; channel < 3; channel++) {
-      const ir = thermal[i + channel];
-      const multiplied = visGray * ir / 255;
-      // Multiply blend at 58% IR opacity follows the CWG sandwich guidance
-      // while retaining visible texture and the server's calibrated BT colors.
-      const daytime = visGray * 0.42 + multiplied * 0.58;
-      const value = irAlpha ? ir * (1 - amount) + daytime * amount : visGray;
-      visible[i + channel] = Math.round(Math.max(0, Math.min(255, value)));
-    }
-    visible[i + 3] = Math.round(255 * Math.max(visAlpha, irAlpha));
-  }
-}
-
 async function decode(url: string, signal: AbortSignal, image = new Image()) {
   signal.throwIfAborted();
   let rejectAbort!: (reason: unknown) => void;
@@ -99,14 +73,73 @@ async function fromBlob(blob: Blob, signal: AbortSignal): Promise<Raster> {
   }
 }
 
+async function fetchSatelliteBlob(url: string, signal: AbortSignal) {
+  const response = await fetch(url, { mode: "cors", credentials: "omit", cache: "force-cache", signal });
+  if (!response.ok) throw new Error(`EUMETSAT ha restituito HTTP ${response.status}`);
+  const blob = await response.blob();
+  if (!blob.size || (blob.type && !blob.type.startsWith("image/"))) throw new Error("La risposta EUMETSAT non contiene un'immagine valida");
+  return blob;
+}
+
+type WorkerJob = { resolve: (blob: Blob) => void; reject: (error: unknown) => void };
+let sandwichWorker: Worker | null = null;
+let sandwichJobId = 0;
+const sandwichJobs = new Map<number, WorkerJob>();
+
+function getSandwichWorker() {
+  if (sandwichWorker) return sandwichWorker;
+  const worker = new Worker(new URL("./satelliteBlend.worker.ts", import.meta.url), { type: "module" });
+  worker.onmessage = (event: MessageEvent<{ id: number; blob?: Blob; error?: string }>) => {
+    const job = sandwichJobs.get(event.data.id);
+    if (!job) return;
+    sandwichJobs.delete(event.data.id);
+    if (event.data.blob) job.resolve(event.data.blob);
+    else job.reject(new Error(event.data.error ?? "Composizione Sandwich non riuscita"));
+  };
+  worker.onerror = (event) => {
+    const error = new Error(event.message || "Worker satellitare non disponibile");
+    for (const job of sandwichJobs.values()) job.reject(error);
+    sandwichJobs.clear();
+    worker.terminate();
+    if (sandwichWorker === worker) sandwichWorker = null;
+  };
+  sandwichWorker = worker;
+  return worker;
+}
+
+async function blendInWorker(visible: HTMLImageElement, thermal: HTMLImageElement, daylight: number, signal: AbortSignal): Promise<Blob | null> {
+  if (typeof Worker === "undefined" || typeof createImageBitmap === "undefined" || typeof OffscreenCanvas === "undefined") return null;
+  const [visibleBitmap, thermalBitmap] = await Promise.all([createImageBitmap(visible), createImageBitmap(thermal)]);
+  if (signal.aborted) { visibleBitmap.close(); thermalBitmap.close(); throw abortError(); }
+  let worker: Worker;
+  try { worker = getSandwichWorker(); }
+  catch { visibleBitmap.close(); thermalBitmap.close(); return null; }
+  const id = ++sandwichJobId;
+  return await new Promise<Blob>((resolve, reject) => {
+    const finish = (error?: unknown, blob?: Blob) => {
+      signal.removeEventListener("abort", onAbort);
+      sandwichJobs.delete(id);
+      if (error) reject(error);
+      else resolve(blob!);
+    };
+    const onAbort = () => finish(abortError());
+    sandwichJobs.set(id, { resolve: (blob) => finish(undefined, blob), reject: (error) => finish(error) });
+    signal.addEventListener("abort", onAbort, { once: true });
+    worker.postMessage({ id, visible: visibleBitmap, thermal: thermalBitmap, daylight }, [visibleBitmap, thermalBitmap]);
+  });
+}
+
 // EUMETSAT can take ~35 seconds to render a native 2048 px regional WMS image.
 // Do not abort that upstream render before the scientific-resolution frame arrives.
-export function createSatelliteCache({ maxBytes = 256 * 1024 * 1024, maxImages = 72, concurrency = 4, timeout = 60_000 } = {}) {
+export function createSatelliteCache({ maxBytes = 256 * 1024 * 1024, maxImages = 72, concurrency = 4, timeout = 60_000,
+  persistentFrames = persistentSatelliteFrames, fetchBlob = fetchSatelliteBlob,
+}: { maxBytes?: number; maxImages?: number; concurrency?: number; timeout?: number;
+  persistentFrames?: PersistentSatelliteFrames; fetchBlob?: (url: string, signal: AbortSignal) => Promise<Blob> } = {}) {
   const images = new Map<string, Entry>();
   const queue: Download[] = [];
   let active = 0, activePrefetch = 0, bytes = 0;
-  const stats = { selections: 0, cacheHits: 0, joined: 0, requests: 0, completed: 0, errors: 0,
-    cancelled: 0, prefetched: 0, responseMs: 0, peakRequests: 0, evictions: 0 };
+  const stats = { selections: 0, cacheHits: 0, diskHits: 0, diskWrites: 0, diskErrors: 0, joined: 0,
+    requests: 0, completed: 0, errors: 0, cancelled: 0, prefetched: 0, responseMs: 0, peakRequests: 0, evictions: 0 };
   const snapshot = () => ({ ...stats, bytes, active, queued: queue.length });
 
   function drain() {
@@ -136,10 +169,9 @@ export function createSatelliteCache({ maxBytes = 256 * 1024 * 1024, maxImages =
         const start = performance.now();
         const signal = AbortSignal.any([entry.controller.signal, AbortSignal.timeout(timeout)]);
         try {
-          // Decode the WMS URL directly. Buffering the full response into a Blob
-          // before decoding delays display and keeps a second copy of large rasters.
-          const image = await decode(url, signal);
-          const raster = { image, url, bytes: image.naturalWidth * image.naturalHeight * 4 };
+          const blob = await fetchBlob(url, signal);
+          const raster = await fromBlob(blob, signal);
+          void persistentFrames.put(url, blob).then(() => { stats.diskWrites++; }, () => { stats.diskErrors++; });
           stats.completed++;
           stats.responseMs += performance.now() - start;
           return raster;
@@ -175,10 +207,22 @@ export function createSatelliteCache({ maxBytes = 256 * 1024 * 1024, maxImages =
     }
   }
 
-  async function compose(layers: Layer[], entry: Entry, sandwich = false): Promise<Raster> {
+  async function compose(url: string, layers: Layer[], entry: Entry, sandwich = false): Promise<Raster> {
     const signal = AbortSignal.any([entry.controller.signal, AbortSignal.timeout(timeout)]);
     const rasters = await Promise.all(layers.map(({ url }) => acquire(url, signal, entry.priority)));
     signal.throwIfAborted();
+    if (sandwich) {
+      try {
+        const blob = await blendInWorker(rasters[0].image, rasters[1].image, layers[0].opacity, signal);
+        if (blob) {
+          void persistentFrames.put(url, blob).then(() => { stats.diskWrites++; }, () => { stats.diskErrors++; });
+          return await fromBlob(blob, signal);
+        }
+      } catch (error) {
+        if (signal.aborted || (error instanceof DOMException && error.name === "AbortError")) throw error;
+        // Unsupported worker/GPU path: continue with the exact same pixel blend on Canvas 2D.
+      }
+    }
     const canvas = document.createElement("canvas");
     canvas.width = rasters[0].image.naturalWidth;
     canvas.height = rasters[0].image.naturalHeight;
@@ -204,6 +248,7 @@ export function createSatelliteCache({ maxBytes = 256 * 1024 * 1024, maxImages =
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
     canvas.width = canvas.height = 0;
     if (!blob) throw new Error("Composizione satellitare non disponibile");
+    void persistentFrames.put(url, blob).then(() => { stats.diskWrites++; }, () => { stats.diskErrors++; });
     return fromBlob(blob, signal);
   }
 
@@ -220,7 +265,13 @@ export function createSatelliteCache({ maxBytes = 256 * 1024 * 1024, maxImages =
       const fresh = { controller: new AbortController(), users: 0, priority } as Entry;
       images.set(url, fresh);
       const layers = layersOf(url);
-      fresh.promise = (layers ? compose(layers, fresh, url.startsWith("satellite-sandwich:")) : download(url, fresh)).then((raster) => {
+      fresh.promise = (async () => {
+        const signal = AbortSignal.any([fresh.controller.signal, AbortSignal.timeout(timeout)]);
+        const stored = await persistentFrames.get(url).catch(() => null);
+        signal.throwIfAborted();
+        if (stored) { stats.diskHits++; return await fromBlob(stored, signal); }
+        return await (layers ? compose(url, layers, fresh, url.startsWith("satellite-sandwich:")) : download(url, fresh));
+      })().then((raster) => {
         if (fresh.controller.signal.aborted) {
           if (raster.objectUrl) URL.revokeObjectURL(raster.url);
           throw abortError();
@@ -283,6 +334,7 @@ export function createSatelliteCache({ maxBytes = 256 * 1024 * 1024, maxImages =
       // Leaflet mutates the DOM element when attaching it.
       return await acquire(url, signal, "display", ({ url: local }) => decode(local, signal));
     },
+    isPrepared(url: string) { return !!images.get(url)?.raster; },
   };
 }
 

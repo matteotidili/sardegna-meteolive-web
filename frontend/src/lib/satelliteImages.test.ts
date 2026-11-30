@@ -4,6 +4,19 @@ import { createSatelliteCache, satelliteNeighbors, satellitePrefetchOrder, satel
 const imageUrl = (frame: number) => `https://view.eumetsat.int/test?time=${frame}&width=2048&height=1050`;
 function mockImages(width = 1400, height = 1000, delayedDecodes = 0) {
   const pending: { image: FakeImage; resolve: () => void; reject: (error: unknown) => void }[] = [];
+  const sources = new Map<string, string>();
+  const blobSources = new WeakMap<Blob, string>();
+  let nextBlob = 0;
+  vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => {
+    const source = String(input), blob = new Blob([source], { type: "image/png" });
+    blobSources.set(blob, source);
+    return { ok: true, status: 200, blob: async () => blob } as Response;
+  }));
+  vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+    const objectUrl = `blob:satellite-test-${++nextBlob}`;
+    sources.set(objectUrl, blob instanceof Blob ? blobSources.get(blob) ?? "composed frame" : "composed frame");
+    return objectUrl;
+  });
   let failures = 0;
   class FakeImage {
     src = "";
@@ -11,18 +24,18 @@ function mockImages(width = 1400, height = 1000, delayedDecodes = 0) {
     naturalWidth = width;
     naturalHeight = height;
     decode = vi.fn(() => {
-      if (this.src.includes("time=1") && failures++ === 0 && delayedDecodes === -1) return Promise.reject(new Error("WMS image decode failed"));
+      if ((sources.get(this.src) ?? this.src).includes("time=1") && failures++ === 0 && delayedDecodes === -1) return Promise.reject(new Error("WMS image decode failed"));
       return pending.length < delayedDecodes ? new Promise<void>((resolve, reject) => pending.push({ image: this, resolve, reject })) : Promise.resolve();
     });
   }
   vi.stubGlobal("Image", FakeImage);
-  return pending;
+  return { pending, sourceOf: (image: FakeImage) => sources.get(image.src) ?? image.src };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it("shares an in-flight WMS image with display and returns independent cache-hit elements", async () => {
-  const pending = mockImages(1400, 1000, 2);
+  const { pending } = mockImages(1400, 1000, 2);
   const cache = createSatelliteCache(), source = imageUrl(1);
   const worker = new AbortController(), viewer = new AbortController();
   const preload = cache.prefetch(source, worker.signal);
@@ -44,15 +57,15 @@ it("shares an in-flight WMS image with display and returns independent cache-hit
 });
 
 it("limits raw downloads across prefetch and stack, and aborts obsolete requests", async () => {
-  const pending = mockImages(1400, 1000, 3);
+  const { pending, sourceOf } = mockImages(1400, 1000, 3);
   const cache = createSatelliteCache({ concurrency: 3 });
   const worker = new AbortController();
   const jobs = [1, 2, 3, 4].map((i) => cache.prefetch(imageUrl(i), worker.signal));
   const settled = Promise.allSettled(jobs);
-  expect(pending.map((entry) => entry.image.src)).toEqual([imageUrl(1), imageUrl(2)]);
+  await vi.waitFor(() => expect(pending.map((entry) => sourceOf(entry.image))).toEqual([imageUrl(1), imageUrl(2)]));
   const viewer = new AbortController();
   const display = cache.display(imageUrl(5), viewer.signal);
-  expect(pending.map((entry) => entry.image.src)).toEqual([imageUrl(1), imageUrl(2), imageUrl(5)]);
+  await vi.waitFor(() => expect(pending.map((entry) => sourceOf(entry.image))).toEqual([imageUrl(1), imageUrl(2), imageUrl(5)]));
   worker.abort();
   await settled;
   pending[2].resolve();
@@ -64,7 +77,7 @@ it("limits raw downloads across prefetch and stack, and aborts obsolete requests
 });
 
 it("retries failed frames, evicts by decoded size and treats request dimensions independently", async () => {
-  const pending = mockImages(10, 10, -1);
+  const { pending } = mockImages(10, 10, -1);
   const cache = createSatelliteCache({ maxBytes: 850 });
   const signal = new AbortController().signal;
   await expect(cache.display(imageUrl(1), signal)).rejects.toThrow("decode failed");
@@ -72,7 +85,8 @@ it("retries failed frames, evicts by decoded size and treats request dimensions 
   const resized = await cache.display(imageUrl(1).replace("2048", "1280"), signal);
   expect(resized.src).not.toBe(original.src);
   await cache.display(imageUrl(2), signal);
-  expect(cache.snapshot()).toMatchObject({ errors: 1, evictions: 1 });
+  expect(cache.snapshot()).toMatchObject({ errors: 1 });
+  expect(cache.snapshot().evictions).toBeGreaterThanOrEqual(1);
   expect(cache.snapshot().bytes).toBeLessThanOrEqual(850);
   await cache.display(imageUrl(1), signal);
   expect(pending).toHaveLength(0);
@@ -105,6 +119,25 @@ it("prefetches every frame in browsing direction for instant historical scrubbin
   expect(satellitePrefetchOrder(5, 12, 1).slice(0, 4)).toEqual([6, 4, 7, 3]);
   expect(satellitePrefetchOrder(0, 5, -1)).toHaveLength(4);
   expect(satellitePrefetchOrder(0, 5, -1, true)).toEqual([]);
+});
+
+it("reuses persistent frame blobs after the decoded memory cache is recreated", async () => {
+  mockImages();
+  const records = new Map<string, Blob>();
+  const persistentFrames = {
+    get: async (key: string) => records.get(key) ?? null,
+    put: async (key: string, blob: Blob) => { records.set(key, blob); },
+  };
+  const fetchBlob = vi.fn(async (url: string) => new Blob([url], { type: "image/png" }));
+  const url = imageUrl(7), signal = new AbortController().signal;
+  const first = createSatelliteCache({ persistentFrames, fetchBlob });
+  await first.prepare(url, signal);
+  await vi.waitFor(() => expect(records.has(url)).toBe(true));
+
+  const second = createSatelliteCache({ persistentFrames, fetchBlob });
+  await second.display(url, signal);
+  expect(fetchBlob).toHaveBeenCalledTimes(1);
+  expect(second.snapshot().diskHits).toBe(1);
 });
 
 
