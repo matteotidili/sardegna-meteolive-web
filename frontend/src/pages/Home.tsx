@@ -208,8 +208,8 @@ export default function Home() {
   // edge of a Sardinia-only WMS request. The WMS request stays stable across
   // zoom and pan, avoiding abrupt switches between differently sized rasters.
   const satRenderBounds = useMemo(() => sat ? satelliteRegionBounds(sat.bounds) : null, [sat]);
-  const satDetailBounds = useMemo(() => sat && satProduct && satProduct !== "vis06"
-    ? satelliteDetailBounds(satProduct, sat.bounds, bbox, view.zoom) : null,
+  const satDetailBounds = useMemo(() => sat
+    ? satelliteDetailBounds(sat.bounds, bbox, view.zoom) : null,
   [sat, satProduct, bbox, view.zoom]);
   const satUrls = useMemo(() => sat && satRenderBounds ? sat.frames.map((time) =>
     satelliteStackUrl(satQ.catalogs.map((catalog) => {

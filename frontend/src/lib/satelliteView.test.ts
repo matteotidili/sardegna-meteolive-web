@@ -27,14 +27,15 @@ describe("Mediterranean satellite archive", () => {
     expect(satelliteViewportBounds([[-80, -80], [80, 80]], null)).toEqual(full);
   });
 
-  it("requests quantized zoom detail for other satellites, but never for MTG VIS HRFI", () => {
+  it("requests quantized zoom detail for all raster products, including MTG VIS HRFI", () => {
     const domain: [number, number][] = [[-80, -80], [80, 80]];
     const bbox: [number, number, number, number] = [42, 12, 38, 7];
-    const detail = satelliteDetailBounds("ir105", domain, bbox, 7);
+    const detail = satelliteDetailBounds(domain, bbox, 7);
     expect(detail).not.toBeNull();
-    expect(detail).toEqual(satelliteDetailBounds("ir105", domain, bbox, 7));
-    expect(satelliteDetailBounds("vis06", domain, bbox, 7)).toBeNull();
-    expect(satelliteDetailBounds("ir105", domain, bbox, 4)).toBeNull();
+    expect(detail).toEqual(satelliteDetailBounds(domain, bbox, 7));
+    // Product identity no longer suppresses detail requests; this is the same
+    // path used by vis06 (MTG VIS HRFI) and all other raster satellite layers.
+    expect(satelliteDetailBounds(domain, bbox, 4)).toBeNull();
   });
 
   it("keeps maximum WMS dimensions across desktop and mobile", () => {

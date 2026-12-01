@@ -25,15 +25,14 @@ export function satelliteViewportBounds(domain: [number, number][], bbox?: [numb
 }
 
 /** Select a buffered, quantized high-detail request only when the viewport is
- * materially smaller than the stable panorama. The HRFI visible layer stays
- * on its already-optimized native-resolution request. */
+ * materially smaller than the stable panorama. Every raster satellite product
+ * uses the same LOD path; each source retains its own native pixel detail. */
 export function satelliteDetailBounds(
-  product: string,
   domain: [number, number][],
   bbox: [number, number, number, number] | null | undefined,
   zoom: number,
 ): [number, number][] | null {
-  if (product === "vis06" || zoom < 5.5 || !bbox) return null;
+  if (zoom < 5.5 || !bbox) return null;
   const full = satelliteRegionBounds(domain);
   const crop = satelliteViewportBounds(domain, bbox);
   if (!full || !crop || satelliteBoundsArea(crop) >= satelliteBoundsArea(full) * 0.58) return null;
