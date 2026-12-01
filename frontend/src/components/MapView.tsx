@@ -522,7 +522,6 @@ export default function MapView(props: Props) {
     const m = mapRef.current;
     const detail = cb.current.overlay?.detail;
     const token = ++satDetailTokenRef.current;
-    satDetailRef.current?.setOpacity(0);
     if (!m || !detail || cb.current.overlay?.group !== "satellite") {
       satDetailRef.current?.remove(); satDetailRef.current = null;
       satDetailUrlRef.current = null;

@@ -486,7 +486,6 @@ export default function MapView3D(props: Props) {
     const token = ++detailTokenRef.current;
     detailLoadRef.current?.abort(); detailLoadRef.current = null;
     detailWatchRef.current?.(); detailWatchRef.current = null;
-    if (detailFrontRef.current) m.setPaintProperty(detailFrontRef.current, "raster-opacity", 0);
     if (!detail || cb.current.overlay?.group !== "satellite") {
       detailFrontRef.current = null;
       detailFrontUrlRef.current = null;
@@ -512,11 +511,15 @@ export default function MapView3D(props: Props) {
         if (detailLoadRef.current === controller) detailLoadRef.current = null;
         if (ok) detailFrontRef.current = back;
       };
-      const rendered = () => finish(true);
+      const previous = detailFrontRef.current;
+      const rendered = () => {
+        if (!current()) return;
+        if (previous && previous !== back) m.setPaintProperty(previous, "raster-opacity", 0);
+        finish(true);
+      };
       const data = (event: { sourceId?: string; sourceDataType?: string }) => {
         if (event.sourceId !== back || event.sourceDataType !== "metadata" || !current()) return;
         m.off("sourcedata", data);
-        if (detailFrontRef.current) m.setPaintProperty(detailFrontRef.current, "raster-opacity", 0);
         m.setPaintProperty(back, "raster-opacity", satelliteBaseReadyUrlRef.current === cb.current.overlay?.url ? cb.current.opacity : 0);
         detailFrontUrlRef.current = detail.url;
         m.on("render", rendered); m.triggerRepaint();

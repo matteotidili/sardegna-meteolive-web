@@ -106,6 +106,7 @@ export default function Home() {
   };
   const [bbox, setBbox] = useState<[number, number, number, number] | null>(null);
   const [satSelection, setSatSelection] = useState<{ time: string; direction: number } | null>(null);
+  const [preparedSatelliteDetail, setPreparedSatelliteDetail] = useState("");
   const prefetching = useRef(new Map<string, AbortController>());
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -223,11 +224,9 @@ export default function Home() {
       return { url, opacity: satelliteOpacity[catalog.product] ?? 1 };
     }))) : [], [sat, satRenderBounds, satQ.catalogs, satelliteOpacity, isDesktop]);
   const satUrl = satUrls[sIdx];
-  const satDetailUrl = useMemo(() => {
-    if (!sat || !satDetailBounds) return null;
-    const time = sat.frames[sIdx];
-    if (!time) return null;
-    return satelliteStackUrl(satQ.catalogs.map((catalog) => {
+  const satDetailUrls = useMemo(() => {
+    if (!sat || !satDetailBounds) return [];
+    return sat.frames.map((time) => satelliteStackUrl(satQ.catalogs.map((catalog) => {
       const ir = regionalSatelliteUrl(catalog.wms_url, catalog.layer, catalog.format, satDetailBounds, time, isDesktop,
         catalog.product === "sandwich" ? "mtg_fd_ir105_hrfi_style_02" : "");
       const visible = catalog.sandwich_visible;
@@ -236,8 +235,9 @@ export default function Home() {
         ? satelliteSandwichUrl(regionalSatelliteUrl(visible.wms_url, visible.layer, visible.format, satDetailBounds, time, isDesktop), ir, daylight)
         : ir;
       return { url, opacity: satelliteOpacity[catalog.product] ?? 1 };
-    }));
-  }, [sat, satDetailBounds, sIdx, satQ.catalogs, satelliteOpacity, isDesktop]);
+    })));
+  }, [sat, satDetailBounds, satQ.catalogs, satelliteOpacity, isDesktop]);
+  const satDetailUrl = satDetailUrls[sIdx] ?? null;
   useEffect(() => {
     if (!mode3d || !satUrl) return;
     // Start the selected frame alongside the WebGL chunk, basemap and terrain.
@@ -246,9 +246,12 @@ export default function Home() {
     return () => controller.abort();
   }, [mode3d, satUrl]);
   useEffect(() => {
-    if (!satDetailUrl) return;
+    if (!satDetailUrl) { setPreparedSatelliteDetail(""); return; }
+    if (satelliteCache.isPrepared(satDetailUrl)) { setPreparedSatelliteDetail(satDetailUrl); return; }
     const controller = new AbortController();
-    void satelliteCache.prepare(satDetailUrl, controller.signal).catch(() => {});
+    void satelliteCache.prepare(satDetailUrl, controller.signal).then(() => {
+      if (!controller.signal.aborted) setPreparedSatelliteDetail(satDetailUrl);
+    }).catch(() => {});
     return () => controller.abort();
   }, [satDetailUrl]);
   const satCandidate = sat && satRenderBounds && satUrl ? {
@@ -298,7 +301,8 @@ export default function Home() {
   const onLayerReady = (key: string) => {
     setReadyFrame({ renderer, key });
     if (radarLayer && key === radarFrameKey(radarLayer)) setShownRadar({ renderer, ...radarLayer });
-    if (satCandidate && key === `overlay:${satCandidate.url}`) {
+    if (satCandidate && key === `overlay:${satCandidate.url}`
+      && (!satCandidate.detail || satelliteCache.isPrepared(satCandidate.detail.url))) {
       setShownSatellite({ renderer, overlay: satCandidate, time: satFrames[sIdx], label: sat!.label });
     }
     if (modelGroup && overlay && key === `overlay:${overlay.url}`) {
@@ -312,7 +316,13 @@ export default function Home() {
   const frameFailed = radarLayer ? readyKey === radarFrameErrorKey(radarLayer)
     : !!overlay && readyKey === `overlay-error:${overlay.url}`;
   const frameReady = (!satProduct || !!satCandidate) && currentKey !== "" && (readyKey === currentKey || frameFailed)
+    && (!satDetailUrl || preparedSatelliteDetail === satDetailUrl)
     && (!marineDirections || !!marineVectorsQ.data || marineVectorsQ.isError || frameFailed);
+  useEffect(() => {
+    if (!satCandidate || !satDetailUrl || preparedSatelliteDetail !== satDetailUrl
+      || readyKey !== `overlay:${satCandidate.url}` || !sat) return;
+    setShownSatellite({ renderer, overlay: satCandidate, time: satFrames[sIdx], label: sat.label });
+  }, [satCandidate?.url, satDetailUrl, preparedSatelliteDetail, readyKey, renderer, sIdx, sat?.label]);
   const visibleMarineVectors = marineDirections && marineUrl && readyKey === `overlay:${marineUrl}`
     ? marineVectorsQ.data ?? null : null;
 
@@ -376,7 +386,8 @@ export default function Home() {
         const projected = await mercatorImage(nextUrl, arome.bounds[0][0], arome.bounds[1][0]);
         if (projected) await preloadOverlayImage(projected, controller.signal);
       } else if (satFrames.length > 1) {
-        const url = satUrls[(sIdx + 1) % satUrls.length];
+        const frames = satDetailUrls.length ? satDetailUrls : satUrls;
+        const url = frames[(sIdx + 1) % frames.length];
         if (url) await satelliteCache.prefetch(url, controller.signal);
       }
       if (cancelled) return;
@@ -391,7 +402,7 @@ export default function Home() {
     void prepare().catch(() => {});
     return () => { cancelled = true; controller.abort(); if (timer !== undefined) window.clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, frameReady, speed, rIdx, lIdx, sIdx, mIdx, currentKey]);
+  }, [playing, frameReady, speed, rIdx, lIdx, sIdx, mIdx, currentKey, satUrls, satDetailUrls]);
 
   // Warm the complete three-hour satellite sequence so historical scrubbing
   // uses decoded in-memory frames instead of waiting for EUMETSAT WMS renders.
@@ -400,17 +411,20 @@ export default function Home() {
     const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
     const conserve = connection?.saveData || connection?.effectiveType?.endsWith("2g");
     const direction = satSelection?.direction ?? -1;
-    const ordered = satellitePrefetchOrder(sIdx, satUrls.length, direction, !!conserve);
+    // At zoom levels with a detail crop, warm the entire high-resolution
+    // timeline rather than the low-resolution panorama used for wide views.
+    const frameUrls = satDetailUrls.length ? satDetailUrls : satUrls;
+    const ordered = satellitePrefetchOrder(sIdx, frameUrls.length, direction, !!conserve && !satDetailUrls.length);
     // Keep an in-flight prefetch alive if the slider lands on that frame;
     // the visible overlay will join/promote the same cache entry.
-    const wanted = new Set(satProduct ? satUrls : []);
+    const wanted = new Set(satProduct ? frameUrls : []);
     for (const [url, controller] of prefetching.current) {
       if (!wanted.has(url)) {
         controller.abort();
         prefetching.current.delete(url);
       }
     }
-    for (const url of ordered.map((index) => satUrls[index]).filter((url): url is string => !!url)) {
+    for (const url of ordered.map((index) => frameUrls[index]).filter((url): url is string => !!url)) {
       if (prefetching.current.has(url)) continue;
       const controller = new AbortController();
       prefetching.current.set(url, controller);
@@ -418,7 +432,7 @@ export default function Home() {
         if (prefetching.current.get(url) === controller) prefetching.current.delete(url);
       });
     }
-  }, [satProduct, satUrls, sIdx, satSelection?.direction]);
+  }, [satProduct, satUrls, satDetailUrls, sIdx, satSelection?.direction]);
   useEffect(() => {
     const pending = prefetching.current;
     return () => { for (const controller of pending.values()) controller.abort(); pending.clear(); };
