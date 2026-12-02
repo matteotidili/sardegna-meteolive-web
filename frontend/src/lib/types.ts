@@ -150,10 +150,25 @@ export interface AromeResponse {
   domain_note: string | null;
   product_url_template: string;
   parameters: AromeParameter[];
+  numeric_fields?: Record<string, AromeNumericField>;
   /** Colori e soglie esatti usati dal renderer PNG della precipitazione oraria. */
   hourly_precip_stops?: [number, RGB][];
   frames: AromeFrame[];
   complete: boolean;
+}
+
+export interface AromeNumericField {
+  url: string;
+  index_url: string;
+  encoding: string;
+  dtype: string;
+  scale: number;
+  offset: number;
+  missing: number;
+  max_quantization_error: number;
+  tile_size: number;
+  grid: { west: number; east: number; north: number; south: number; step_degrees: number; width: number; height: number };
+  frames: { lead_hours: number }[];
 }
 
 export interface RadarFrames {

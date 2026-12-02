@@ -6,11 +6,10 @@
  * station-vs-model point values. Upstream files are cache-busted every 30 seconds.
  */
 import type {
-  AlertWarning, AlertsResponse, AromeFrame, AromeParameter, AromeResponse, FireDetection, Freshness, FrpResponse,
+  AlertWarning, AlertsResponse, AromeFrame, AromeNumericField, AromeParameter, AromeResponse, FireDetection, Freshness, FrpResponse,
   ModelPoint, NetworkStatus, PointValue, RadarFrames, Rain48Response, SatelliteFrames, Station, StationsResponse,
   WindGrid, WindMeta,
 } from "@/lib/types";
-import { decodeWind, sampleWind } from "@/lib/windFlow";
 
 export const DATA_BASE = "https://raw.githubusercontent.com/matteotidili/sardegna-meteolive-data/main/";
 const RADAR_API = "https://radar-api.protezionecivile.it";
@@ -364,6 +363,7 @@ export async function getArome(): Promise<AromeResponse> {
     run_age_hours: Math.round(((Date.now() - run.getTime()) / 3600000) * 10) / 10, horizon_hours: horizon,
     bounds: (d.bounds as [number, number][]) ?? [], domain_note: (d.domain_note as string) ?? null,
     product_url_template: tpl, parameters,
+    numeric_fields: (d.numeric_fields && typeof d.numeric_fields === "object" ? d.numeric_fields : undefined) as Record<string, AromeNumericField> | undefined,
     hourly_precip_stops: Array.isArray(d.hourly_precip_stops)
       ? d.hourly_precip_stops as AromeResponse["hourly_precip_stops"] : undefined,
     frames, complete: horizon > 0 && frames.length === horizon,
@@ -423,10 +423,21 @@ function invert(rgb: number[], stops: [number, number[]][]): number | null {
 
 export async function getAromePointValue(
   lat: number, lon: number, url: string, bounds: [number, number][],
-  key: string, label: string, unit: string, stops: [number, number[]][], maskUrl?: string,
+  key: string, label: string, unit: string, stops: [number, number[]][], maskUrl?: string, leadHours?: number,
 ): Promise<PointValue> {
   let value: number | null = null;
-  if (bounds.length >= 2) {
+  let method = "raster colorimetrico AROME (corsa precedente senza campo numerico)";
+  let numericRead = false;
+  const catalog = await forecastJson();
+  const numeric = (catalog.numeric_fields as Record<string, AromeNumericField> | undefined)?.[key];
+  if (numeric && Number.isFinite(leadHours)) {
+    try {
+      value = await sampleNumericPoint(numeric, lon, lat, leadHours!);
+      numericRead = true;
+      method = `cella nativa AROME 0,01° · quantizzazione ±${numeric.max_quantization_error} ${unit}`;
+    } catch { /* older browsers or unavailable range/CORS: retain raster fallback */ }
+  }
+  if (value === null && !numericRead && bounds.length >= 2) {
     const [[south, west], [north, east]] = bounds;
     if (lat >= south && lat <= north && lon >= west && lon <= east) {
       const img = await imageData(url);
@@ -446,7 +457,62 @@ export async function getAromePointValue(
       }
     }
   }
-  return { key, label, unit, value: value === null ? null : Math.round(value * 10) / 10, direction_deg: null, method: "pixel del prodotto AROME" };
+  return { key, label, unit, value: value === null ? null : Math.round(value * 10) / 10, direction_deg: null, method };
+}
+
+type NumericTileEntry = { x: number; y: number; width: number; height: number; offset: number; compressed_bytes: number };
+type NumericIndex = { frames: { lead_hours: number; tiles: NumericTileEntry[] }[] };
+const numericIndexCache = new Map<string, Promise<NumericIndex>>();
+const numericTileCache = new Map<string, Promise<number | null>>();
+
+async function sampleNumericPoint(field: AromeNumericField, lon: number, lat: number, lead: number): Promise<number | null> {
+  const g = field.grid;
+  if (lon < g.west || lon > g.east || lat < g.south || lat > g.north) return null;
+  let indexTask = numericIndexCache.get(field.index_url);
+  if (!indexTask) {
+    indexTask = fetch(field.index_url).then((r) => { if (!r.ok) throw new Error("indice numerico non disponibile"); return r.json() as Promise<NumericIndex>; })
+      .catch((error) => { numericIndexCache.delete(field.index_url); throw error; });
+    numericIndexCache.set(field.index_url, indexTask);
+    while (numericIndexCache.size > 12) numericIndexCache.delete(numericIndexCache.keys().next().value as string);
+  }
+  const index = await indexTask;
+  const frame = index.frames.find((f) => f.lead_hours === lead);
+  if (!frame) return null;
+  const x = Math.round((lon - g.west) / g.step_degrees);
+  const y = Math.round((g.north - lat) / g.step_degrees);
+  const tileSize = field.tile_size;
+  const tx = Math.floor(x / tileSize) * tileSize, ty = Math.floor(y / tileSize) * tileSize;
+  const tile = frame.tiles.find((t) => t.x === tx && t.y === ty);
+  if (!tile) return null;
+  const localX = x - tile.x, localY = y - tile.y;
+  const key = `${field.url}|${lead}|${tile.x}|${tile.y}`;
+  let task = numericTileCache.get(key);
+  if (!task) {
+    task = (async () => {
+      const end = tile.offset + tile.compressed_bytes - 1;
+      const response = await fetch(field.url, { headers: { Range: `bytes=${tile.offset}-${end}` } });
+      if (response.status !== 206) throw new Error("la fonte non supporta richieste Range");
+      const raw = await new Response(response.body!.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+      const h = tile.height, w = tile.width, count = h * w, maskBytes = Math.ceil(count / 8);
+      const bytes = new Uint8Array(raw);
+      if (field.dtype === "u1") {
+        const valid = (bytes[localY * w + localX >> 3] & (1 << ((localY * w + localX) & 7))) !== 0;
+        if (!valid) return null;
+        return bytes[maskBytes + localY * w + localX] * field.scale + field.offset;
+      }
+      const valid = (bytes[(localY * w + localX) >> 3] & (1 << ((localY * w + localX) & 7))) !== 0;
+      if (!valid) return null;
+      const originsAt = maskBytes + h * 2;
+      const deltaAt = originsAt + h * w * 2;
+      const view = new DataView(raw);
+      let code = view.getUint16(maskBytes + localY * 2, true);
+      for (let col = 1; col <= localX; col++) code += view.getInt16(deltaAt + (localY * w + col) * 2, true);
+      return code * field.scale + field.offset;
+    })().catch(() => { numericTileCache.delete(key); return null; });
+    numericTileCache.set(key, task);
+    while (numericTileCache.size > 32) numericTileCache.delete(numericTileCache.keys().next().value as string);
+  }
+  return task;
 }
 
 /** Decode AROME gust palette on the coarser U/V vector grid once per forecast frame. */
@@ -478,9 +544,7 @@ export function getGustGrid(url: string, grid: WindGrid, bounds: [number, number
   return task;
 }
 
-const POINT_PARAMS = ["t2m", "rh2m", "gust10"];
-const windCache = new Map<string, Promise<ReturnType<typeof decodeWind> | null>>();
-
+const POINT_PARAMS = ["t2m", "rh2m", "wind10", "winddir10", "gust10"];
 export async function getModelPoint(lat: number, lon: number, at: string): Promise<ModelPoint> {
   const d = await forecastJson();
   const target = parse(at) ?? new Date();
@@ -497,9 +561,19 @@ export async function getModelPoint(lat: number, lon: number, at: string): Promi
 
   const color = async (key: string): Promise<PointValue | null> => {
     const p = params[key];
-    if (!p?.stops) return null;
+    const numeric = (d.numeric_fields as Record<string, AromeNumericField> | undefined)?.[key];
+    if (!p && !numeric) return null;
     let value: number | null = null;
-    if (inDomain) {
+    let method = "cella del raster colorimetrico (corsa precedente)";
+    let numericRead = false;
+    if (numeric) {
+      try {
+        value = await sampleNumericPoint(numeric, lon, lat, lead);
+        numericRead = true;
+        method = `cella nativa AROME 0,01° · quantizzazione ±${numeric.max_quantization_error} ${String(p?.unit ?? "")}`;
+      } catch { /* supporto a manifest legacy */ }
+    }
+    if (!numericRead && inDomain && p?.stops) {
       const img = await imageData(tpl.replace("{parameter}", key).replace("{lead:02d}", lead2));
       if (img) {
         const x = Math.min(img.width - 1, Math.floor(((lon - w) / (e - w)) * img.width));
@@ -508,28 +582,13 @@ export async function getModelPoint(lat: number, lon: number, at: string): Promi
         if (img.data[k + 3] > 0) value = invert([img.data[k], img.data[k + 1], img.data[k + 2]], p.stops as [number, number[]][]);
       }
     }
-    return { key, label: String(p.label ?? key), unit: String(p.unit ?? ""), value: value === null ? null : Math.round(value * 10) / 10, direction_deg: null, method: "scala cromatica" };
+    return { key, label: String(p?.label ?? key), unit: String(p?.unit ?? ""), value: value === null ? null : Math.round(value * 10) / 10, direction_deg: null, method };
   };
   const values = (await Promise.all(POINT_PARAMS.map(color))).filter(Boolean) as PointValue[];
 
-  try {
-    const wm = await getWindMeta();
-    const wf = wm.run_time === iso(parse(d.run_time)) ? wm.frames.find((f) => f.lead_hours === lead) : undefined;
-    if (wf) {
-      if (!windCache.has(wf.url)) windCache.set(wf.url, fetch(wf.url).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => (b ? decodeWind(b, wm.grid as WindGrid) : null)).catch(() => null));
-      const field = await windCache.get(wf.url)!;
-      const uv = field ? sampleWind(field, lon, lat) : null;
-      values.splice(1, 0, {
-        key: "wind10", label: "Vento medio 10 m", unit: "km/h", method: "vettori U/V",
-        value: uv ? Math.round(Math.hypot(uv[0], uv[1]) * 3.6 * 10) / 10 : null,
-        direction_deg: uv ? Math.round(((Math.atan2(-uv[0], -uv[1]) * 180) / Math.PI + 360) % 360) : null,
-      });
-    }
-  } catch { /* wind optional */ }
-
   return {
     run_time: iso(parse(d.run_time))!, lead_hours: lead, valid_time: iso(best.vt)!, offset_min: Math.round(offset * 10) / 10, values,
-    note: "Valori AROME nel punto griglia più vicino; T, UR e raffica stimati invertendo la scala cromatica dei prodotti pubblicati; vento dai vettori U/V a 0,1°. Previsione, non osservazione.",
+    note: "Valori previsti nella cella AROME più vicina; ove disponibile, letti dai campi numerici nativi a 0,01°. I vettori del vento visualizzati sulla mappa hanno una griglia di distribuzione separata. Previsione, non osservazione.",
   };
 }
 

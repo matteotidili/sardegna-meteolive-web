@@ -465,6 +465,7 @@ export default function Home() {
       label: aromeParam === AROME_PRECIP_KEY ? "Precipitazione oraria" : aromeMeta?.label ?? aromeParam,
       unit: aromeParam === AROME_PRECIP_KEY ? "mm" : aromeMeta?.unit ?? "",
       stops: aromePointStops,
+      leadHours: aromeFrames[lIdx]?.lead_hours ?? 0,
       maskUrl: aromeParam === AROME_PRECIP_KEY
         ? arome.product_url_template.replace("{parameter}", "t2m").replace("{lead}", String(aromeFrames[lIdx]?.lead_hours ?? 0).padStart(2, "0"))
         : undefined,

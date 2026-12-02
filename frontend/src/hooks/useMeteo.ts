@@ -9,16 +9,16 @@ import type { PointValue, RadarFrames, Station, WindGrid } from "@/lib/types";
 
 export interface AromePointRequest {
   lat: number; lon: number; url: string; bounds: [number, number][];
-  key: string; label: string; unit: string; stops: [number, [number, number, number]][]; maskUrl?: string;
+  key: string; label: string; unit: string; stops: [number, [number, number, number]][]; maskUrl?: string; leadHours: number;
 }
 
 export const useAromePoint = (request: AromePointRequest | null) => useQuery<PointValue>({
-  queryKey: ["arome-point", request?.url, request?.key, request?.lat.toFixed(4), request?.lon.toFixed(4)],
+  queryKey: ["arome-point", request?.url, request?.key, request?.leadHours, request?.lat.toFixed(4), request?.lon.toFixed(4)],
   enabled: !!request,
   staleTime: Infinity,
   retry: false,
   queryFn: () => getAromePointValue(request!.lat, request!.lon, request!.url, request!.bounds,
-    request!.key, request!.label, request!.unit, request!.stops, request!.maskUrl),
+    request!.key, request!.label, request!.unit, request!.stops, request!.maskUrl, request!.leadHours),
 });
 
 export const useStationHistory = (s: Station | null) =>
