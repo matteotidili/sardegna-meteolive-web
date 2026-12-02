@@ -100,17 +100,29 @@ const LSTATUS: Record<LightningStatus, string> = { off: "Blitzortung / Lightning
 export default function LayerPanel(p: Props) {
   const groups = new Map<string, AromeResponse["parameters"]>();
   (p.arome?.parameters ?? []).forEach((x) => groups.set(x.group, [...(groups.get(x.group) ?? []), x]));
+  const [activeAromeGroup, setActiveAromeGroup] = useState("Precipitazioni");
+  const selectedAromeParameter = p.arome?.parameters.find((x) => x.key === p.aromeParam);
+  useEffect(() => {
+    setActiveAromeGroup(p.aromeParam === AROME_PRECIP_KEY ? "Precipitazioni" : selectedAromeParameter?.group ?? "Precipitazioni");
+  }, [p.aromeParam, selectedAromeParameter?.group]);
+  const aromeCategories = [
+    ["Precipitazioni", "Pioggia"], ["Temperature", "Termica"], ["Vento", "Vento"],
+    ["Atmosfera", "Atmosfera"], ["Instabilità", "Convezione"], ["Nuvolosità", "Nubi"],
+  ] as const;
   const shortLabels: Record<string, string> = {
-    t2m: "Temperatura a 2 m", tmaxrun: "Temperatura massima a 2 m", tminrun: "Temperatura minima a 2 m",
-    windchill: "Wind chill", humidex: "Humidex", td2m: "Punto di rugiada a 2 m", rh2m: "Umidità a 2 m",
-    wind10: "Vento a 10 m", winddir10: "Direzione del vento", gust10: "Raffiche", gustmaxrun: "Raffica massima",
-    cape: "CAPE (CAPE_INS)", pressure_sfc: "Pressione al suolo", cloud_low: "Nubi basse", cloud_mid: "Nubi medie",
-    cloud_high: "Nubi alte", sim_refl: "Riflettività simulata", rain_acc: "Precipitazioni cumulate",
+    t2m: "Temperatura a 2 m", tmaxrun: "T massima a 2 m", tminrun: "T minima a 2 m",
+    windchill: "Wind chill", humidex: "Humidex", td2m: "Punto di rugiada", rh2m: "Umidità relativa",
+    wind10: "Vento a 10 m", winddir10: "Direzione del vento", gust10: "Raffiche a 10 m", gustmaxrun: "Raffica massima",
+    cape: "CAPE", pressure_sfc: "Pressione al suolo", cloud_low: "Nubi basse", cloud_mid: "Nubi medie",
+    cloud_high: "Nubi alte", sim_refl: "Riflettività simulata", rain_acc: "Precipitazione cumulata",
     rain_liquid_acc: "Pioggia cumulata", rain_1h: "Pioggia oraria", snow_1h: "Neve oraria",
     graupel_1h: "Graupel orario", snow_acc: "Neve cumulata", graupel_acc: "Graupel cumulato",
-    frozen_acc: "Neve e graupel cumulati", precip_phase: "Fase delle precipitazioni", sim_ir: "Infrarosso simulato",
+    frozen_acc: "Neve + graupel", precip_phase: "Fase della precipitazione", sim_ir: "Infrarosso simulato",
   };
   const labelOf = (k: string) => (k === AROME_PRECIP_KEY ? "Precipitazione oraria" : shortLabels[k] ?? p.arome?.parameters.find((x) => x.key === k)?.label ?? k);
+  const aromeOptions = activeAromeGroup === "Precipitazioni"
+    ? [{ key: AROME_PRECIP_KEY, label: "Precipitazione oraria", unit: "mm" }, ...(groups.get(activeAromeGroup) ?? []).map((x) => ({ key: x.key, label: labelOf(x.key), unit: x.unit }))]
+    : (groups.get(activeAromeGroup) ?? []).map((x) => ({ key: x.key, label: labelOf(x.key), unit: x.unit }));
   const toggleAnim = (a: AnimLayer) => p.setAnim(p.anim === a ? "none" : a);
 
   // Opacity: local state while dragging, committed on release (no re-render storm on mobile)
@@ -151,28 +163,38 @@ export default function LayerPanel(p: Props) {
       <div className={SECTION}>Modello numerico</div>
       <Toggle testid="layer-toggle-arome" on={p.anim === "arome"} onClick={() => toggleAnim("arome")}
         icon={<CloudSun className="size-4" />} title="AROME-France HD"
-        sub={p.arome ? `Corsa ${p.arome.run_time.slice(11, 16)} UTC · età ${p.arome.run_age_hours.toString().replace(".", ",")} h` : "Previsione 0,01° · H+1…H+51"} />
+        sub={p.arome ? `Run ${p.arome.run_time.slice(11, 16)}Z · griglia 0,01°` : "Météo-France · griglia 0,01°"} />
       {p.anim === "arome" && (
-        <div className="space-y-1.5 pl-1">
+        <div className="space-y-2.5 rounded-xl border border-sky-900/70 bg-gradient-to-b from-slate-900/95 to-slate-950/90 p-2.5" data-testid="arome-controls">
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-300"><span className="size-1.5 rounded-full bg-sky-400" />AROME HD <span className="text-slate-600">·</span> 0,01°</div>
+              <div className="mt-1 truncate text-[11px] text-slate-400">{p.arome ? `Inizializzazione ${p.arome.run_time.slice(11, 16)} UTC · ${new Date(p.arome.run_time).toLocaleDateString("it-IT", { timeZone: "UTC", day: "2-digit", month: "short" })}` : "Catalogo in caricamento"}</div>
+            </div>
+            <span className={cn("shrink-0 rounded-full border px-2 py-1 text-[9px] font-semibold", p.arome?.complete ? "border-emerald-800 bg-emerald-950/70 text-emerald-300" : "border-amber-800 bg-amber-950/60 text-amber-200")}>{p.arome ? `${p.arome.frames.length}/${p.arome.horizon_hours} h` : "…"}</span>
+          </div>
+          <div className="space-y-1">
+            <div className="text-[9px] font-semibold uppercase tracking-[0.14em] text-slate-500">Parametro</div>
+            <div className="grid grid-cols-3 gap-1" role="group" aria-label="Categoria dei parametri AROME">
+              {aromeCategories.filter(([key]) => key === "Precipitazioni" || (groups.get(key)?.length ?? 0) > 0).map(([key, title]) => (
+                <button key={key} type="button" data-testid={`arome-category-${key}`} aria-pressed={activeAromeGroup === key}
+                  onClick={() => { setActiveAromeGroup(key); const first = key === "Precipitazioni" ? AROME_PRECIP_KEY : groups.get(key)?.[0]?.key; if (first) p.setAromeParam(first); }}
+                  className={cn("rounded-md border px-1 py-1.5 text-[9px] font-medium transition-colors", activeAromeGroup === key ? "border-sky-500/80 bg-sky-500/15 text-sky-200" : "border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700 hover:text-slate-200")}>{title}</button>
+              ))}
+            </div>
+          </div>
           <Select value={p.aromeParam} onValueChange={(v: string) => p.setAromeParam(v)}>
-            <SelectTrigger data-testid="arome-parameter-select" className="h-8 w-full border-slate-700 bg-slate-950/60 text-xs">
+            <SelectTrigger data-testid="arome-parameter-select" aria-label="Parametro AROME" className="h-9 w-full border-slate-700 bg-slate-950/80 text-xs">
               <SelectValue>{(v) => labelOf(v as string)}</SelectValue>
             </SelectTrigger>
             <SelectContent className="max-h-80 border-slate-700 bg-slate-900">
               <SelectGroup>
-                <SelectLabel>Precipitazioni</SelectLabel>
-                <SelectItem value={AROME_PRECIP_KEY} data-testid="arome-param-option-precip_1h">Precipitazione oraria</SelectItem>
+                <SelectLabel>{aromeCategories.find(([key]) => key === activeAromeGroup)?.[1] ?? activeAromeGroup}</SelectLabel>
+                {aromeOptions.map((x) => <SelectItem key={x.key} value={x.key} data-testid={`arome-param-option-${x.key}`}>{x.label} · {x.unit}</SelectItem>)}
               </SelectGroup>
-              {[...groups.entries()].map(([g, list]) => (
-                <SelectGroup key={g}>
-                  <SelectLabel>{g}</SelectLabel>
-                  {list.map((x) => (
-                    <SelectItem key={x.key} value={x.key} data-testid={`arome-param-option-${x.key}`}>{labelOf(x.key)}</SelectItem>
-                  ))}
-                </SelectGroup>
-              ))}
             </SelectContent>
           </Select>
+          <div className="flex items-center justify-between gap-2 text-[9px] text-slate-500"><span>Palette Sardegna MeteoLive</span><span>Soglie fisse · unità fisiche</span></div>
           {AROME_NOTES[p.aromeParam] && <p className="text-[10px] leading-snug text-amber-200/80" data-testid="arome-param-note">{AROME_NOTES[p.aromeParam]}</p>}
           {p.arome && !p.arome.complete && <p className="text-[10px] text-red-300">Corsa incompleta: {p.arome.frames.length}/{p.arome.horizon_hours} scadenze.</p>}
           <Toggle testid="layer-toggle-wind-flow" on={p.wind && !p.is3d} disabled={p.is3d} onClick={() => p.setWind(!p.wind)}

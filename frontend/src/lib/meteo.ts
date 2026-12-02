@@ -274,12 +274,17 @@ export const AROME_PRECIP_KEY = "precip_1h";
 // Fallback per vecchi manifest AROME: stessa palette esatta dei PNG
 // prodotti da scripts/update_arome_hd.py (PALETTE, da 0.1 a 80 mm).
 export const AROME_PRECIP_STOPS: [number, [number, number, number]][] = [
-  [0.1, [30, 190, 245]], [0.5, [31, 130, 245]], [1, [0, 190, 210]],
-  [2, [0, 185, 100]], [5, [240, 220, 25]], [10, [252, 148, 35]],
-  [20, [240, 49, 43]], [40, [178, 25, 166]], [80, [255, 110, 244]],
+  [0.1, [125, 226, 255]], [0.5, [45, 153, 238]], [1, [34, 187, 197]],
+  [2, [50, 183, 101]], [5, [224, 213, 50]], [10, [242, 145, 43]],
+  [20, [224, 61, 52]], [40, [180, 42, 160]], [80, [255, 132, 232]],
 ];
 export const AROME_NOTES: Record<string, string> = {
   [AROME_PRECIP_KEY]: "Precipitazione totale prevista nell'ora precedente (accumulo orario da differenziazione GRIB2).",
+  tmaxrun: "Massimo previsto dall'inizio della corsa, calcolato sui campi orari disponibili.",
+  tminrun: "Minimo previsto dall'inizio della corsa, calcolato sui campi orari disponibili.",
+  gust10: "Modulo delle componenti massime U/V del vento a 10 m.",
+  gustmaxrun: "Massimo dall'inizio della corsa, ricostruito dalle componenti massime orarie U/V.",
+  td2m: "Punto di rugiada a 2 m, calcolato da temperatura e umidità relativa.",
   sim_refl: "Riflettività simulata dal modello, non è un dato radar osservato.",
   sim_ir: "Prodotto infrarosso simulato dal modello, non è un'immagine satellitare osservata.",
   precip_phase: "Diagnosi del tipo di precipitazione prevista dal modello.",

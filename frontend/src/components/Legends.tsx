@@ -53,23 +53,27 @@ export function AromeLegend({ meta, isPrecip, hourlyPrecipStops }: {
 }) {
   if (meta?.scale === "phase" && meta.phase_colors) {
     return (
-      <div className="mt-2 flex flex-wrap gap-2 text-[10px] text-slate-300" data-testid="arome-legend">
-        {Object.entries(meta.phase_colors).map(([k, c]) => (
-          <span key={k} className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: rgb(c) }} />{PHASE_LABELS[k] ?? k}</span>
-        ))}
+      <div className="mt-2 rounded-xl border border-sky-900/70 bg-slate-950/90 p-2.5 text-slate-200 shadow-xl backdrop-blur-xl" data-testid="arome-legend">
+        <div className="mb-2 flex items-center justify-between gap-3"><span className="text-[10px] font-semibold">{meta.label}</span><span className="rounded-full bg-sky-950 px-2 py-0.5 text-[9px] text-sky-200">AROME · SM</span></div>
+        <div className="flex flex-wrap gap-x-3 gap-y-1.5 text-[10px] text-slate-300">
+          {Object.entries(meta.phase_colors).map(([k, c]) => (
+            <span key={k} className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: rgb(c) }} />{PHASE_LABELS[k] ?? k}</span>
+          ))}
+        </div>
+        <div className="mt-2 text-[9px] text-slate-500">Categorie di precipitazione · diagnostica del modello</div>
       </div>
     );
   }
-  // Soglie e colori hanno origine dallo stesso manifest dei raster, mai da una
-  // seconda scala arbitraria; per i vecchi manifest esiste un fallback esatto.
+  // Soglie e colori provengono dal manifest usato per generare i raster.
   const stops = isPrecip ? hourlyPrecipStops?.length ? hourlyPrecipStops : AROME_PRECIP_STOPS : meta?.stops ?? [];
   if (!stops.length) return null;
   const n = stops.length;
   const rainfall = isPrecip || meta?.scale === "precip" || meta?.scale === "precip_total";
-  // Ogni segmento rappresenta l'intervallo fra due soglie successive. La
-  // legenda NON è un asse lineare dei mm: mette in evidenza gli accumuli deboli
-  // senza ammassarne le etichette all'estremità sinistra.
-  const grad = stops.map(([, c], i) => `${rgb(c)} ${((i / Math.max(1, n - 1)) * 100).toFixed(3)}%`).join(", ");
+  // Le posizioni seguono i valori fisici della funzione cromatica anche quando
+  // le soglie sono irregolari (in particolare per pioggia e CAPE).
+  const min = stops[0][0], max = stops[n - 1][0], span = max - min || 1;
+  const position = (value: number) => ((value - min) / span) * 100;
+  const grad = stops.map(([value, c]) => `${rgb(c)} ${position(value).toFixed(3)}%`).join(", ");
   const ticks = rainfall && n > 9
     ? [0, 2, 4, 6, 8, 10, n - 1]
     : rainfall && n >= 7
@@ -78,15 +82,19 @@ export function AromeLegend({ meta, isPrecip, hourlyPrecipStops }: {
   const tickIndices = [...new Set(ticks.filter((i) => i < n))];
   const unit = isPrecip ? "mm" : meta?.unit ?? "";
   return (
-    <div className="mt-2" data-testid="arome-legend">
+    <div className="mt-2 rounded-xl border border-sky-900/70 bg-slate-950/90 p-2.5 text-slate-200 shadow-xl backdrop-blur-xl" data-testid="arome-legend" data-scale={meta?.scale ?? "precip"}>
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <span className="min-w-0 truncate text-[10px] font-semibold">{isPrecip ? "Precipitazione oraria" : meta?.label ?? "AROME HD"}</span>
+        <span className="shrink-0 rounded-full bg-sky-950 px-2 py-0.5 text-[9px] text-sky-200">{unit} · SM</span>
+      </div>
       <div role="img" aria-label={`Scala cromatica ${unit}: ${stops.map(([v]) => v).join(", ")}`}
-        className="h-2.5 rounded-full border border-white/10"
+        className="h-3 rounded-full border border-white/10"
         style={{ background: `linear-gradient(90deg, ${grad})` }} />
       <div className="relative mt-1 h-3.5 w-full font-num text-[9px] tabular-nums text-slate-300">
         {tickIndices.map((i) => (
           <span key={i} className="absolute whitespace-nowrap"
             style={{
-              left: `${(i / Math.max(1, n - 1)) * 100}%`,
+              left: `${position(stops[i][0])}%`,
               transform: i === 0 ? undefined : i === n - 1 ? "translateX(-100%)" : "translateX(-50%)",
             }}>
             {String(stops[i][0]).replace(".", ",")}
@@ -94,8 +102,8 @@ export function AromeLegend({ meta, isPrecip, hourlyPrecipStops }: {
         ))}
       </div>
       <div className="mt-0.5 flex items-center justify-between gap-2 text-[9px] text-slate-500">
-        <span>{rainfall ? "Intervalli di accumulo non lineari" : "Scala cromatica"}</span>
-        <span className="font-num">{unit}</span>
+        <span>{rainfall ? "Accumulo previsto · scala fisica fissa" : "Palette Sardegna MeteoLive · soglie fisse"}</span>
+        <span className="shrink-0 font-num">cella 0,01°</span>
       </div>
     </div>
   );
