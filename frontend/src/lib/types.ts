@@ -164,6 +164,7 @@ export interface AromeNumericField {
   dtype: string;
   scale: number;
   offset: number;
+  circular_period?: number;
   missing: number;
   max_quantization_error: number;
   tile_size: number;

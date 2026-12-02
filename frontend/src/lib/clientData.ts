@@ -503,10 +503,14 @@ async function sampleNumericPoint(field: AromeNumericField, lon: number, lat: nu
       const valid = (bytes[(localY * w + localX) >> 3] & (1 << ((localY * w + localX) & 7))) !== 0;
       if (!valid) return null;
       const originsAt = maskBytes + h * 2;
-      const deltaAt = originsAt + h * w * 2;
+      const deltaAt = originsAt + h * w * 4;
       const view = new DataView(raw);
       let code = view.getUint16(maskBytes + localY * 2, true);
-      for (let col = 1; col <= localX; col++) code += view.getInt16(deltaAt + (localY * w + col) * 2, true);
+      for (let col = 1; col <= localX; col++) code += view.getInt32(deltaAt + (localY * w + col) * 4, true);
+      if (field.circular_period) {
+        const periodCodes = Math.round(field.circular_period / field.scale);
+        code = ((code % periodCodes) + periodCodes) % periodCodes;
+      }
       return code * field.scale + field.offset;
     })().catch(() => { numericTileCache.delete(key); return null; });
     numericTileCache.set(key, task);
