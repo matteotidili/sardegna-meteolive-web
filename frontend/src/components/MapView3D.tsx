@@ -86,7 +86,7 @@ export default function MapView3D(props: Props) {
   const readyRef = useRef(false);
   const subLabelsRef = useRef<maplibregl.Marker[]>([]);
   const webcamsRef = useRef<maplibregl.Marker[]>([]);
-  const markersRef = useRef<maplibregl.Marker[]>([]);
+  const markersRef = useRef(new Map<string, { marker: maplibregl.Marker; signature: string; rank: number }>());
   const radarRef = useRef<Radar3D | null>(null);
   const radarPointRef = useRef<maplibregl.Marker | null>(null);
   const tokenRef = useRef(0);
@@ -209,6 +209,7 @@ export default function MapView3D(props: Props) {
     };
     m.on("moveend", emit);
     m.on("zoomend", () => {
+      syncStationDensity();
       syncSubLabels();
       const bb = m.getBounds(), r = (v: number) => Math.round(v * 10) / 10;
       cb.current.onBounds([r(bb.getNorth()), r(bb.getEast()), r(bb.getSouth()), r(bb.getWest())]);
@@ -245,7 +246,8 @@ export default function MapView3D(props: Props) {
       radarPointRef.current?.remove(); radarPointRef.current = null;
       radarRef.current?.destroy();
       radarRef.current = null;
-      markersRef.current.forEach((x) => x.remove());
+      markersRef.current.forEach(({ marker }) => marker.remove());
+      markersRef.current.clear();
       subLabelsRef.current.forEach((x) => x.remove());
       subLabelsRef.current = [];
       m.remove();
@@ -365,26 +367,64 @@ export default function MapView3D(props: Props) {
   function syncMarkers() {
     const m = mapRef.current;
     if (!m) return;
-    markersRef.current.forEach((x) => x.remove());
     const p = cb.current.param, sel = cb.current.selectedId;
     const items = cb.current.stations
       .map((s) => ({ s, v: valueOf(s, p), f: freshnessFor(s, p) }))
       .filter((x) => x.v !== null && x.f !== "unavailable")
       .sort((a, b) => (b.s.id === sel ? 1 : 0) - (a.s.id === sel ? 1 : 0) || FRESH_PRIORITY[a.f] - FRESH_PRIORITY[b.f] ||
         (NET_PRIORITY[a.s.network] ?? 9) - (NET_PRIORITY[b.s.network] ?? 9));
-    markersRef.current = items.map(({ s, v, f }, rank) => {
+    const active = new Set(items.map(({ s }) => s.id));
+    for (const [id, entry] of markersRef.current) {
+      if (active.has(id)) continue;
+      entry.marker.remove();
+      markersRef.current.delete(id);
+    }
+    items.forEach(({ s, v, f }, rank) => {
+      const color = v === null ? "#64748B" : colorFor(p, v);
+      const text = stationMarkerValue(s, p, v);
+      const title = stationMarkerTitle(s, p, v);
+      const selectedClass = s.id === sel ? " stn-sel" : "";
+      const signature = `${text}|${color}|${f}|${selectedClass}|${title}|${s.lat}|${s.lon}|${rank}`;
+      const current = markersRef.current.get(s.id);
+      if (current) {
+        if (current.signature !== signature) {
+          const div = current.marker.getElement();
+          div.className = `stn stn-${f}${selectedClass}`;
+          div.style.setProperty("--c", color);
+          div.dataset.testid = `station-marker-${slug(s.id)}`;
+          div.title = title;
+          div.textContent = text;
+          current.signature = signature;
+        }
+        if (current.rank !== rank) {
+          current.marker.getElement().style.zIndex = String(items.length - rank);
+          current.rank = rank;
+        }
+        const ll = current.marker.getLngLat();
+        if (ll.lng !== s.lon || ll.lat !== s.lat) current.marker.setLngLat([s.lon, s.lat]);
+        return;
+      }
       const div = document.createElement("div");
-      div.className = `stn stn-${f}${s.id === sel ? " stn-sel" : ""}`;
-      div.style.setProperty("--c", v === null ? "#64748B" : colorFor(p, v));
-      div.style.zIndex = String(items.length - rank);
+      div.className = `stn stn-${f}${selectedClass}`;
+      div.style.setProperty("--c", color);
       div.dataset.testid = `station-marker-${slug(s.id)}`;
-      div.title = stationMarkerTitle(s, p, v);
-      div.textContent = stationMarkerValue(s, p, v);
+      div.title = title;
+      div.textContent = text;
       div.addEventListener("click", (e) => { e.stopPropagation(); cb.current.onSelect(s.id); });
-      const mk = new maplibregl.Marker({ element: div }).setLngLat([s.lon, s.lat]).addTo(m);
-      mk.getElement().style.zIndex = String(items.length - rank);
-      return mk;
+      const marker = new maplibregl.Marker({ element: div, anchor: "center" }).setLngLat([s.lon, s.lat]).addTo(m);
+      marker.getElement().style.zIndex = String(items.length - rank);
+      markersRef.current.set(s.id, { marker, signature, rank });
     });
+    syncStationDensity();
+  }
+
+  function syncStationDensity() {
+    const map = mapRef.current;
+    if (!map) return;
+    const container = map.getContainer();
+    container.classList.toggle("stations-compact", map.getZoom() < 7);
+    container.classList.toggle("stations-medium", map.getZoom() >= 7 && map.getZoom() < 9);
+    container.classList.toggle("stations-detailed", map.getZoom() >= 9);
   }
 
   function syncOverlay() {

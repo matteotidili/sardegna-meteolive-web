@@ -115,18 +115,18 @@ body { -webkit-font-smoothing: antialiased; }
 .leaflet-control-zoom { display: none; }
 
 /* Station badges */
-.stn-icon { background: none; border: none; }
+.stn-icon { display: grid; place-items: center; background: none; border: none; pointer-events: none !important; }
 .stn {
     display: inline-flex; align-items: center; justify-content: center; gap: 2px;
-    height: 20px; padding: 0 7px; border-radius: 999px;
-    font: 600 11px/1 var(--font-sans); font-variant-numeric: lining-nums tabular-nums; font-feature-settings: "zero" 0;
+    min-width: 22px; height: 20px; padding: 0 6px; border-radius: 7px;
+    font: 650 11px/1 var(--font-sans); font-variant-numeric: lining-nums tabular-nums; font-feature-settings: "zero" 0;
     letter-spacing: -0.03em; color: #fff; white-space: nowrap;
-    background: var(--c); box-shadow: 0 1px 0 rgba(255,255,255,.18) inset, 0 2px 8px rgba(0,0,0,.55);
-    border: 1px solid rgba(0,0,0,.45); cursor: pointer;
-    transition: transform .14s ease, box-shadow .14s ease;
-    text-shadow: 0 1px 1px rgba(0,0,0,.45);
+    background: color-mix(in srgb, var(--c) 91%, #111827); box-shadow: 0 1px 3px rgba(0,0,0,.42);
+    border: 1px solid rgba(255,255,255,.7); cursor: pointer; pointer-events: auto;
+    transition: width .16s ease, height .16s ease, padding .16s ease, border-radius .16s ease, transform .14s ease;
+    text-shadow: 0 1px 1px rgba(0,0,0,.4);
 }
-.stn:hover { transform: scale(1.12); z-index: 10; }
+.stn:hover { transform: scale(1.1); z-index: 10; }
 /* All badges are solid-filled (user choice). Stale/historic keep the value colour, only slightly muted. */
 .stn-stale { background: color-mix(in srgb, var(--c) 85%, #0B0F17); }
 .stn-historic { background: color-mix(in srgb, var(--c) 62%, #1F2937); color: #E5E7EB; }
@@ -137,6 +137,16 @@ body { -webkit-font-smoothing: antialiased; }
 }
 .stn-dot:hover { transform: scale(1.5); }
 .stn-dot.stn-historic, .stn-dot.stn-stale { background: #374151; border-color: color-mix(in srgb, var(--c) 70%, #F59E0B); }
+
+/* Low zoom keeps every station individually clickable while replacing overlapping labels with compact points. */
+.stations-compact .stn:not(.stn-sel) {
+    width: 9px; min-width: 9px; height: 9px; padding: 0; border-radius: 50%;
+    border: 1.5px solid rgba(255,255,255,.95); box-shadow: 0 0 0 1px rgba(11,15,23,.9), 0 1px 3px #0008;
+    font-size: 0; line-height: 0; text-shadow: none;
+}
+.stations-compact .stn-sel { height: 20px; font-size: 11px; }
+.stations-medium .stn:not(.stn-sel) { min-width: 20px; height: 18px; padding: 0 5px; font-size: 10px; }
+.stations-detailed .stn { min-width: 24px; height: 22px; padding: 0 7px; font-size: 12px; }
 
 .frp-dot { width: 12px; height: 12px; border-radius: 50%; background: #F97316; border: 2px solid #FEF3C7; box-shadow: 0 0 10px #F97316; }
 

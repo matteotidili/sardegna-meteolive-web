@@ -28,7 +28,13 @@ export default function StationList({ stations, param, selectedId, onPick, netwo
   const rows = useMemo(() => {
     if (!anyActive) return [];
     const needle = q.trim().toLowerCase();
-    const list = stations.filter((s) => !needle || s.name.toLowerCase().includes(needle));
+    const list = stations.filter((s) => {
+      if (!needle) return true;
+      const network = networkGroup(s.network);
+      const meta = NETWORK_META[network];
+      return [s.name, s.network, meta?.label, meta?.short]
+        .some((value) => value?.toLowerCase().includes(needle));
+    });
     return list
       .map((s) => ({ s, v: valueOf(s, param), f: freshnessFor(s, param) }))
       .sort((a, b) => {
@@ -92,7 +98,7 @@ export default function StationList({ stations, param, selectedId, onPick, netwo
             data-testid="station-search-input"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Cerca stazione…"
+            placeholder="Cerca località o rete…"
             className="h-8 border-slate-700 bg-slate-950/60 pl-8 text-sm"
           />
         </div>

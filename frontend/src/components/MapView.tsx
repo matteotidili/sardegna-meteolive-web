@@ -104,6 +104,7 @@ export default function MapView(props: Props) {
   const mapRef = useRef<L.Map | null>(null);
   const baseRef = useRef<L.TileLayer[]>([]);
   const markersRef = useRef<L.LayerGroup | null>(null);
+  const stationMarkersRef = useRef(new Map<string, { marker: L.Marker; signature: string; rank: number }>());
   const radarRef = useRef<L.GridLayer | null>(null);
   const radarPointRef = useRef<L.CircleMarker | null>(null);
   const radarPendingRef = useRef<L.GridLayer | null>(null);
@@ -179,6 +180,7 @@ export default function MapView(props: Props) {
       markersRef.current?.eachLayer((layer) => {
         if (layer instanceof L.Marker) layer.setLatLng(layer.getLatLng());
       });
+      syncStationDensity();
       // Reset any CSS zoom transform on the still-visible raster while the
       // larger viewport image loads, even if its timestamp did not change.
       const overlay = aromeRef.current;
@@ -346,11 +348,10 @@ export default function MapView(props: Props) {
     mapRef.current.flyTo([props.flyTo.lat, props.flyTo.lon], Math.max(mapRef.current.getZoom(), 10), { duration: 0.6 });
   }, [props.flyTo]);
 
-  // station markers with zoom-aware decluttering (all networks share one placement pass)
+  // Keep geolocated station markers mounted and update only their changed value/style.
   useEffect(() => {
     const m = mapRef.current, g = markersRef.current;
     if (!m || !g) return;
-    g.clearLayers();
     const p = props.param;
     const items = props.stations
       .map((s) => ({ s, v: valueOf(s, p), f: freshnessFor(s, p) }))
@@ -359,27 +360,62 @@ export default function MapView(props: Props) {
       (b.s.id === props.selectedId ? 1 : 0) - (a.s.id === props.selectedId ? 1 : 0) ||
       FRESH_PRIORITY[a.f] - FRESH_PRIORITY[b.f] ||
       (NET_PRIORITY[a.s.network] ?? 9) - (NET_PRIORITY[b.s.network] ?? 9));
-    // Every station is always drawn as a value badge (never collapsed to a dot), at any zoom.
-    // Overlaps are resolved only by stacking order: selected > fresh > stale > historic, then network priority.
+    const active = new Set(items.map(({ s }) => s.id));
+    for (const [id, entry] of stationMarkersRef.current) {
+      if (active.has(id)) continue;
+      g.removeLayer(entry.marker);
+      stationMarkersRef.current.delete(id);
+    }
     const total = items.length;
     items.forEach(({ s, v, f }, rank) => {
       const text = stationMarkerValue(s, p, v);
-      const w = text.length * 7 + 12, h = 20;
       const color = v === null ? "#64748B" : colorFor(p, v);
       const sel = s.id === props.selectedId ? " stn-sel" : "";
       const tid = `station-marker-${slug(s.id)}`;
+      const title = stationMarkerTitle(s, p, v);
+      const signature = `${text}|${color}|${f}|${sel}|${title}|${s.lat}|${s.lon}|${rank}`;
+      const current = stationMarkersRef.current.get(s.id);
+      if (current) {
+        const element = current.marker.getElement()?.querySelector<HTMLElement>(".stn");
+        if (current.signature !== signature && element) {
+          element.className = `stn stn-${f} ${NET_CLASS[s.network] ?? ""}${sel}`;
+          element.style.setProperty("--c", color);
+          element.textContent = text;
+          element.title = title;
+          element.dataset.testid = tid;
+          current.marker.setTooltipContent(esc(title));
+          current.signature = signature;
+        }
+        if (current.rank !== rank) {
+          current.marker.setZIndexOffset((total - rank) * 1000);
+          current.rank = rank;
+        }
+        const ll = current.marker.getLatLng();
+        if (ll.lat !== s.lat || ll.lng !== s.lon) current.marker.setLatLng([s.lat, s.lon]);
+        return;
+      }
       const icon = L.divIcon({
         className: "stn-icon",
-        html: `<div class="stn stn-${f} ${NET_CLASS[s.network] ?? ""}${sel}" style="--c:${color}" data-testid="${tid}">${text}</div>`,
-        iconSize: [w, h], iconAnchor: [w / 2, h / 2],
+        html: `<div class="stn stn-${f} ${NET_CLASS[s.network] ?? ""}${sel}" style="--c:${color}" data-testid="${tid}" title="${esc(title)}">${text}</div>`,
+        iconSize: [54, 28], iconAnchor: [27, 14],
       });
-      // zIndexOffset must dominate Leaflet's latitude-based ordering (≈ pixel y), hence the large step
-      const mk = L.marker([s.lat, s.lon], { icon, zIndexOffset: (total - rank) * 1000, keyboard: false });
-      mk.bindTooltip(esc(stationMarkerTitle(s, p, v)), { direction: "top", offset: [0, -10], className: "" });
-      mk.on("click", (e) => { L.DomEvent.stopPropagation(e); cb.current.onSelect(s.id); });
-      g.addLayer(mk);
+      const marker = L.marker([s.lat, s.lon], { icon, zIndexOffset: (total - rank) * 1000, keyboard: false });
+      marker.bindTooltip(esc(title), { direction: "top", offset: [0, -10], className: "" });
+      marker.on("click", (e) => { L.DomEvent.stopPropagation(e); cb.current.onSelect(s.id); });
+      marker.addTo(g);
+      stationMarkersRef.current.set(s.id, { marker, signature, rank });
     });
+    syncStationDensity();
   }, [props.stations, props.param, props.selectedId]);
+
+  function syncStationDensity() {
+    const map = mapRef.current;
+    if (!map) return;
+    const container = map.getContainer();
+    container.classList.toggle("stations-compact", map.getZoom() < 7);
+    container.classList.toggle("stations-medium", map.getZoom() >= 7 && map.getZoom() < 9);
+    container.classList.toggle("stations-detailed", map.getZoom() >= 9);
+  }
 
   // Keep two radar surfaces mounted; reveal the replacement only after every tile is ready.
   useEffect(() => {
