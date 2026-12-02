@@ -12,6 +12,7 @@ import type {
 } from "@/lib/types";
 
 export const DATA_BASE = "https://raw.githubusercontent.com/matteotidili/sardegna-meteolive-data/main/";
+const AROME_NUMERIC_PROXY = (import.meta.env.VITE_AROME_NUMERIC_PROXY ?? "").replace(/\/$/, "");
 const RADAR_API = "https://radar-api.protezionecivile.it";
 
 type Json = Record<string, unknown>;
@@ -336,6 +337,43 @@ function aromeAsset(path: string, runTime: string): string {
   return `${url}${url.includes("?") ? "&" : "?"}run=${encodeURIComponent(runTime)}`;
 }
 
+let numericProxyPromise: Promise<string> | null = null;
+async function numericProxyBase(): Promise<string> {
+  if (AROME_NUMERIC_PROXY) return AROME_NUMERIC_PROXY;
+  if (!numericProxyPromise) {
+    numericProxyPromise = getJson<Json>("data/arome/numeric-proxy.json", 300).then(({ data }) => {
+      const value = typeof data?.url === "string" ? data.url : "";
+      try {
+        const url = new URL(value);
+        return url.protocol === "https:" && url.pathname === "/" && url.hostname.endsWith(".workers.dev")
+          ? url.origin : "";
+      } catch {
+        return "";
+      }
+    });
+  }
+  return numericProxyPromise;
+}
+
+function proxiedNumericField(field: AromeNumericField, proxyBase: string): AromeNumericField {
+  if (!proxyBase) return field;
+  const proxyUrl = (assetUrl: string) => {
+    try {
+      const source = new URL(assetUrl);
+      const marker = "/releases/download/";
+      const at = source.pathname.indexOf(marker);
+      if (source.hostname !== "github.com" || at < 0) return assetUrl;
+      const [tag, ...parts] = source.pathname.slice(at + marker.length).split("/");
+      const filename = parts.join("/");
+      if (!tag || !filename || filename.includes("..")) return assetUrl;
+      return `${proxyBase}/numeric/${encodeURIComponent(tag)}/${encodeURIComponent(filename)}`;
+    } catch {
+      return assetUrl;
+    }
+  };
+  return { ...field, url: proxyUrl(field.url), index_url: proxyUrl(field.index_url) };
+}
+
 async function forecastJson(): Promise<Json> {
   const { data } = await getJson<Json>("data/arome/forecast.json", 300);
   if (!data || !parse(data.run_time)) throw new Error("Catalogo AROME non disponibile");
@@ -344,6 +382,7 @@ async function forecastJson(): Promise<Json> {
 
 export async function getArome(): Promise<AromeResponse> {
   const d = await forecastJson();
+  const proxyBase = await numericProxyBase();
   const run = parse(d.run_time)!;
   const runTime = iso(run)!;
   const frames: AromeFrame[] = ((d.frames as Json[]) ?? []).flatMap((f) => {
@@ -363,7 +402,9 @@ export async function getArome(): Promise<AromeResponse> {
     run_age_hours: Math.round(((Date.now() - run.getTime()) / 3600000) * 10) / 10, horizon_hours: horizon,
     bounds: (d.bounds as [number, number][]) ?? [], domain_note: (d.domain_note as string) ?? null,
     product_url_template: tpl, parameters,
-    numeric_fields: (d.numeric_fields && typeof d.numeric_fields === "object" ? d.numeric_fields : undefined) as Record<string, AromeNumericField> | undefined,
+    numeric_fields: (d.numeric_fields && typeof d.numeric_fields === "object"
+      ? Object.fromEntries(Object.entries(d.numeric_fields as Record<string, AromeNumericField>).map(([key, field]) => [key, proxiedNumericField(field, proxyBase)]))
+      : undefined),
     hourly_precip_stops: Array.isArray(d.hourly_precip_stops)
       ? d.hourly_precip_stops as AromeResponse["hourly_precip_stops"] : undefined,
     frames, complete: horizon > 0 && frames.length === horizon,
@@ -384,7 +425,7 @@ export async function getWindMeta(): Promise<WindMeta> {
   };
 }
 
-// ---- station vs model (pixel colour inversion on the published WebP; wind from exact U/V vectors)
+// ---- Station vs model (numeric fields where available; no values are inferred from raster colors)
 const pixelCache = new Map<string, Promise<ImageData | null>>();
 function imageData(url: string): Promise<ImageData | null> {
   const hit = pixelCache.get(url);
@@ -427,37 +468,17 @@ export async function getAromePointValue(
 ): Promise<PointValue> {
   let value: number | null = null;
   let decimals = 1;
-  let method = "raster colorimetrico AROME (corsa precedente senza campo numerico)";
-  let numericRead = false;
+  let method = "dato numerico originale non disponibile";
   const catalog = await forecastJson();
-  const numeric = (catalog.numeric_fields as Record<string, AromeNumericField> | undefined)?.[key];
+  const rawNumeric = (catalog.numeric_fields as Record<string, AromeNumericField> | undefined)?.[key];
+  const proxyBase = await numericProxyBase();
+  const numeric = rawNumeric ? proxiedNumericField(rawNumeric, proxyBase) : undefined;
   if (numeric && Number.isFinite(leadHours)) {
     try {
       value = await sampleNumericPoint(numeric, lon, lat, leadHours!);
-      numericRead = true;
       decimals = Math.min(3, Math.max(0, Math.ceil(-Math.log10(numeric.scale))));
       method = `cella nativa AROME 0,01° · quantizzazione ±${numeric.max_quantization_error} ${unit}`;
-    } catch { /* older browsers or unavailable range/CORS: retain raster fallback */ }
-  }
-  if (value === null && !numericRead && bounds.length >= 2) {
-    const [[south, west], [north, east]] = bounds;
-    if (lat >= south && lat <= north && lon >= west && lon <= east) {
-      const img = await imageData(url);
-      if (img) {
-        const x = Math.min(img.width - 1, Math.max(0, Math.floor(((lon - west) / (east - west)) * img.width)));
-        const y = Math.min(img.height - 1, Math.max(0, Math.floor(((north - lat) / (north - south)) * img.height)));
-        const i = (y * img.width + x) * 4;
-        if (img.data[i + 3] > 0) value = invert([img.data[i], img.data[i + 1], img.data[i + 2]], stops);
-        else if (key === "precip_1h" && maskUrl) {
-          const mask = await imageData(maskUrl);
-          if (mask) {
-            const mx = Math.min(mask.width - 1, Math.max(0, Math.floor(((lon - west) / (east - west)) * mask.width)));
-            const my = Math.min(mask.height - 1, Math.max(0, Math.floor(((north - lat) / (north - south)) * mask.height)));
-            if (mask.data[(my * mask.width + mx) * 4 + 3] > 0) value = 0;
-          }
-        }
-      }
-    }
+    } catch { method = "dato numerico originale temporaneamente non raggiungibile"; }
   }
   return { key, label, unit, value: value === null ? null : Number(value.toFixed(decimals)), direction_deg: null, method };
 }
@@ -559,42 +580,30 @@ export function getGustGrid(url: string, grid: WindGrid, bounds: [number, number
 const POINT_PARAMS = ["t2m", "rh2m", "wind10", "winddir10", "gust10"];
 export async function getModelPoint(lat: number, lon: number, at: string): Promise<ModelPoint> {
   const d = await forecastJson();
+  const proxyBase = await numericProxyBase();
   const target = parse(at) ?? new Date();
   const frames = ((d.frames as Json[]) ?? []).map((f) => ({ f, vt: parse(f.valid_time) })).filter((x) => x.vt) as { f: Json; vt: Date }[];
   if (!frames.length) throw new Error("Nessuna scadenza AROME");
   const best = frames.reduce((a, b) => (Math.abs(b.vt.getTime() - target.getTime()) < Math.abs(a.vt.getTime() - target.getTime()) ? b : a));
   const offset = (best.vt.getTime() - target.getTime()) / 60000;
   if (Math.abs(offset) > 90) throw new Error("Orario fuori dall'intervallo coperto dalla corsa AROME");
-  const lead = Number(best.f.lead_hours), lead2 = String(lead).padStart(2, "0");
+  const lead = Number(best.f.lead_hours);
   const params = (d.parameters ?? {}) as Record<string, Json>;
-  const [[s, w], [n, e]] = d.bounds as [number, number][];
-  const tpl = aromeAsset(String(d.product_path_template ?? "data/arome/products/{parameter}/h{lead:02d}.webp"), iso(parse(d.run_time))!);
-  const inDomain = lat >= s && lat <= n && lon >= w && lon <= e;
 
   const color = async (key: string): Promise<PointValue | null> => {
     const p = params[key];
-    const numeric = (d.numeric_fields as Record<string, AromeNumericField> | undefined)?.[key];
+    const rawNumeric = (d.numeric_fields as Record<string, AromeNumericField> | undefined)?.[key];
+    const numeric = rawNumeric ? proxiedNumericField(rawNumeric, proxyBase) : undefined;
     if (!p && !numeric) return null;
     let value: number | null = null;
-    let method = "cella del raster colorimetrico (corsa precedente)";
+    let method = "dato numerico originale non disponibile";
     let decimals = 1;
-    let numericRead = false;
     if (numeric) {
       try {
         value = await sampleNumericPoint(numeric, lon, lat, lead);
-        numericRead = true;
         decimals = Math.min(3, Math.max(0, Math.ceil(-Math.log10(numeric.scale))));
         method = `cella nativa AROME 0,01° · quantizzazione ±${numeric.max_quantization_error} ${String(p?.unit ?? "")}`;
-      } catch { /* supporto a manifest legacy */ }
-    }
-    if (!numericRead && inDomain && p?.stops) {
-      const img = await imageData(tpl.replace("{parameter}", key).replace("{lead:02d}", lead2));
-      if (img) {
-        const x = Math.min(img.width - 1, Math.floor(((lon - w) / (e - w)) * img.width));
-        const y = Math.min(img.height - 1, Math.floor(((n - lat) / (n - s)) * img.height));
-        const k = (y * img.width + x) * 4;
-        if (img.data[k + 3] > 0) value = invert([img.data[k], img.data[k + 1], img.data[k + 2]], p.stops as [number, number[]][]);
-      }
+      } catch { method = "dato numerico originale temporaneamente non raggiungibile"; }
     }
     return { key, label: String(p?.label ?? key), unit: String(p?.unit ?? ""), value: value === null ? null : Number(value.toFixed(decimals)), direction_deg: null, method };
   };
@@ -602,7 +611,7 @@ export async function getModelPoint(lat: number, lon: number, at: string): Promi
 
   return {
     run_time: iso(parse(d.run_time))!, lead_hours: lead, valid_time: iso(best.vt)!, offset_min: Math.round(offset * 10) / 10, values,
-    note: "Valori previsti nella cella AROME più vicina; ove disponibile, letti dai campi numerici nativi a 0,01°. I vettori del vento visualizzati sulla mappa hanno una griglia di distribuzione separata. Previsione, non osservazione.",
+    note: "Valori previsti letti dai campi numerici originali disponibili alla risoluzione di griglia 0,01°. Se il campo manca o non è raggiungibile, il valore è indicato come non disponibile. Previsione, non osservazione.",
   };
 }
 
