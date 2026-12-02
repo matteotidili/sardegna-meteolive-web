@@ -502,13 +502,19 @@ async function sampleNumericPoint(field: AromeNumericField, lon: number, lat: nu
         if (!valid) return null;
         return bytes[maskBytes + localY * w + localX] * field.scale + field.offset;
       }
-      const valid = (bytes[(localY * w + localX) >> 3] & (1 << ((localY * w + localX) & 7))) !== 0;
+      const localIndex = localY * w + localX;
+      const valid = (bytes[1 + (localIndex >> 3)] & (1 << (localIndex & 7))) !== 0;
       if (!valid) return null;
-      const originsAt = maskBytes + h * 2;
-      const deltaAt = originsAt + h * w * 4;
+      const deltaBytesPerCell = bytes[0];
+      if (deltaBytesPerCell !== 2 && deltaBytesPerCell !== 4) throw new Error("codifica delta non riconosciuta");
+      const originsAt = 1 + maskBytes;
+      const deltaAt = originsAt + h * 2;
       const view = new DataView(raw);
-      let code = view.getUint16(maskBytes + localY * 2, true);
-      for (let col = 1; col <= localX; col++) code += view.getInt32(deltaAt + (localY * w + col) * 4, true);
+      let code = view.getUint16(originsAt + localY * 2, true);
+      for (let col = 1; col <= localX; col++) {
+        const offset = deltaAt + (localY * w + col) * deltaBytesPerCell;
+        code += deltaBytesPerCell === 2 ? view.getInt16(offset, true) : view.getInt32(offset, true);
+      }
       if (field.circular_period) {
         const periodCodes = Math.round(field.circular_period / field.scale);
         code = ((code % periodCodes) + periodCodes) % periodCodes;
