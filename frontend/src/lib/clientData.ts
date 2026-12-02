@@ -426,6 +426,7 @@ export async function getAromePointValue(
   key: string, label: string, unit: string, stops: [number, number[]][], maskUrl?: string, leadHours?: number,
 ): Promise<PointValue> {
   let value: number | null = null;
+  let decimals = 1;
   let method = "raster colorimetrico AROME (corsa precedente senza campo numerico)";
   let numericRead = false;
   const catalog = await forecastJson();
@@ -434,6 +435,7 @@ export async function getAromePointValue(
     try {
       value = await sampleNumericPoint(numeric, lon, lat, leadHours!);
       numericRead = true;
+      decimals = Math.min(3, Math.max(0, Math.ceil(-Math.log10(numeric.scale))));
       method = `cella nativa AROME 0,01° · quantizzazione ±${numeric.max_quantization_error} ${unit}`;
     } catch { /* older browsers or unavailable range/CORS: retain raster fallback */ }
   }
@@ -457,7 +459,7 @@ export async function getAromePointValue(
       }
     }
   }
-  return { key, label, unit, value: value === null ? null : Math.round(value * 10) / 10, direction_deg: null, method };
+  return { key, label, unit, value: value === null ? null : Number(value.toFixed(decimals)), direction_deg: null, method };
 }
 
 type NumericTileEntry = { x: number; y: number; width: number; height: number; offset: number; compressed_bytes: number };
@@ -569,11 +571,13 @@ export async function getModelPoint(lat: number, lon: number, at: string): Promi
     if (!p && !numeric) return null;
     let value: number | null = null;
     let method = "cella del raster colorimetrico (corsa precedente)";
+    let decimals = 1;
     let numericRead = false;
     if (numeric) {
       try {
         value = await sampleNumericPoint(numeric, lon, lat, lead);
         numericRead = true;
+        decimals = Math.min(3, Math.max(0, Math.ceil(-Math.log10(numeric.scale))));
         method = `cella nativa AROME 0,01° · quantizzazione ±${numeric.max_quantization_error} ${String(p?.unit ?? "")}`;
       } catch { /* supporto a manifest legacy */ }
     }
@@ -586,7 +590,7 @@ export async function getModelPoint(lat: number, lon: number, at: string): Promi
         if (img.data[k + 3] > 0) value = invert([img.data[k], img.data[k + 1], img.data[k + 2]], p.stops as [number, number[]][]);
       }
     }
-    return { key, label: String(p?.label ?? key), unit: String(p?.unit ?? ""), value: value === null ? null : Math.round(value * 10) / 10, direction_deg: null, method };
+    return { key, label: String(p?.label ?? key), unit: String(p?.unit ?? ""), value: value === null ? null : Number(value.toFixed(decimals)), direction_deg: null, method };
   };
   const values = (await Promise.all(POINT_PARAMS.map(color))).filter(Boolean) as PointValue[];
 

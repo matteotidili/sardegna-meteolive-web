@@ -36,7 +36,7 @@ export default function AromePointPanel({ point, time, value, loading, error, on
             : error ? <p className="mt-1 text-xs text-amber-200">Raster non disponibile per questa interrogazione.</p>
             : value?.value === null || value?.value === undefined
               ? <p className="mt-1 text-lg font-semibold">n.d. <span className="text-sm font-medium text-slate-400">{value?.unit}</span></p>
-              : <p className="mt-1 text-lg font-semibold">{value.value.toLocaleString("it-IT", { maximumFractionDigits: 1 })} <span className="text-sm font-medium text-slate-400">{value.unit}</span></p>}
+              : <p className="mt-1 text-lg font-semibold">{value.value.toLocaleString("it-IT", { maximumFractionDigits: 2 })} <span className="text-sm font-medium text-slate-400">{value.unit}</span></p>}
         </div>
         <p className="text-[9px] leading-snug text-slate-500">{value?.method ?? "Valore previsto dal modello, non osservazione."}</p>
       </div>
