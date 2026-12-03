@@ -108,6 +108,8 @@ export default function Home() {
   const [satSelection, setSatSelection] = useState<{ time: string; direction: number } | null>(null);
   const [preparedSatelliteDetail, setPreparedSatelliteDetail] = useState("");
   const prefetching = useRef(new Map<string, AbortController>());
+  const aromePrefetching = useRef(new Map<string, AbortController>());
+  const aromePrefetchQueue = useRef(Promise.resolve());
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [flyTo, setFlyTo] = useState<{ lat: number; lon: number; seq: number } | null>(null);
@@ -439,16 +441,41 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    if (anim !== "arome" || !arome || !aromeFrames.length) return;
-    const controller = new AbortController();
-    const urls = [1, 2].map((step) => aromeUrlAt((lIdx + step) % aromeFrames.length)).filter((url): url is string => !!url);
-    const jobs = urls.map(async (url) => {
-      const projected = await mercatorImage(url, arome.bounds[0][0], arome.bounds[1][0]);
-      if (projected && !controller.signal.aborted) await preloadOverlayImage(projected, controller.signal);
-    });
-    void Promise.allSettled(jobs);
-    return () => controller.abort();
+    const active = aromePrefetching.current;
+    const urls = anim === "arome" && arome && aromeFrames.length
+      ? [-1, 1, 2].map((step) => aromeUrlAt((lIdx + step + aromeFrames.length) % aromeFrames.length))
+        .filter((url): url is string => !!url)
+      : [];
+    const wanted = new Set(urls);
+    for (const [url, controller] of active) {
+      if (!wanted.has(url)) { controller.abort(); active.delete(url); }
+    }
+    if (!arome) return;
+    for (const url of urls) {
+      if (active.has(url)) continue;
+      const controller = new AbortController();
+      active.set(url, controller);
+      // Reprojection uses a full-resolution canvas. Serialize it and start in
+      // idle time so scrubbing never competes with the currently visible map.
+      aromePrefetchQueue.current = aromePrefetchQueue.current.then(async () => {
+        if (controller.signal.aborted) return;
+        await new Promise<void>((resolve) => {
+          const w = window as Window & { requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number };
+          if (w.requestIdleCallback) w.requestIdleCallback(() => resolve(), { timeout: 500 });
+          else window.setTimeout(resolve, 32);
+        });
+        if (controller.signal.aborted) return;
+        const projected = await mercatorImage(url, arome.bounds[0][0], arome.bounds[1][0]);
+        if (projected && !controller.signal.aborted) await preloadOverlayImage(projected, controller.signal);
+      }).catch(() => {}).finally(() => {
+        if (active.get(url) === controller) active.delete(url);
+      });
+    }
   }, [anim, arome, aromeFrames.length, lIdx, aromeUrlAt]);
+  useEffect(() => () => {
+    for (const controller of aromePrefetching.current.values()) controller.abort();
+    aromePrefetching.current.clear();
+  }, []);
 
   const pick = (s: Station) => {
     setSelectedId(s.id);
