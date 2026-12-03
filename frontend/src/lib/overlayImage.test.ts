@@ -19,20 +19,17 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("bounded overlay image preload", () => {
-  it("cancels the pending image without clearing a completed one", async () => {
+  it("cancels one waiter while preserving a shared in-flight decode", async () => {
     const cancelled = new AbortController();
     const pending = preloadOverlayImage("first.png", cancelled.signal).catch((error: unknown) => error);
     await Promise.resolve();
     cancelled.abort();
     await expect(pending).resolves.toMatchObject({ name: "AbortError" });
-    expect(TestImage.images[0].src).toBe("");
-    const completed = new AbortController();
-    const loaded = preloadOverlayImage("second.png", completed.signal);
-    await Promise.resolve();
-    TestImage.images[1].onload!();
-    expect(await loaded).toBe(TestImage.images[1]);
-    completed.abort();
-    expect(TestImage.images[1].src).toBe("second.png");
+    expect(TestImage.images[0].src).toBe("first.png");
+    const loaded = preloadOverlayImage("first.png", new AbortController().signal);
+    TestImage.images[0].onload!();
+    expect(await loaded).toBe(TestImage.images[0]);
+    expect(TestImage.images).toHaveLength(1);
   });
 
   it("ignores projection results arriving after cancellation", async () => {

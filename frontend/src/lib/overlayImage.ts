@@ -18,7 +18,9 @@ function loadDecoded(url: string, timeoutMs: number): Promise<HTMLImageElement> 
     image.crossOrigin = "anonymous";
     const timer = setTimeout(() => {
       image.src = "";
-      reject(new Error("Overlay image timed out"));
+      const error = new Error("Overlay image timed out");
+      error.name = "TimeoutError";
+      reject(error);
     }, timeoutMs);
     image.onload = () => {
       clearTimeout(timer);
@@ -52,9 +54,15 @@ export function preloadOverlayImage(
   return new Promise((resolve, reject) => {
     if (signal.aborted) { reject(new DOMException("Overlay cancelled", "AbortError")); return; }
     let finished = false;
+    const timer = setTimeout(() => {
+      const error = new Error("Overlay image timed out");
+      error.name = "TimeoutError";
+      finish(error);
+    }, timeoutMs);
     const finish = (error?: Error, image?: HTMLImageElement) => {
       if (finished) return;
       finished = true;
+      clearTimeout(timer);
       signal.removeEventListener("abort", abort);
       if (error) reject(error);
       else resolve(image!);
