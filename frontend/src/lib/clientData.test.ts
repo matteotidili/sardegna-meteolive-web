@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("leaflet", () => ({ default: {} }));
 
-import { getAlerts, getArome, getRadar, getSatellite, getStationHistory, getStations, getWindMeta, satelliteTimes } from "./clientData";
+import { getAlerts, getArome, getAromeComplete, getRadar, getSatellite, getStationHistory, getStations, getWindMeta, satelliteTimes } from "./clientData";
 import { PARAM_BY_KEY, stationParameterLabel } from "./meteo";
 
 const oldRun = "2026-11-10T18:00:00Z";
@@ -102,6 +102,24 @@ it("does not expand multi-year satellite archives outside the rolling window", (
 });
 
 describe("AROME model-run changes", () => {
+  it("loads a partial forecast horizon and keeps the previous complete catalogue available", async () => {
+    const partial = { ...manifests(newRun).forecast, forecast_horizon_hours: 51, publication_status: "partial",
+      frames: [1, 2, 3].map((lead) => ({ lead_hours: lead, valid_time: new Date(Date.parse(newRun) + lead * 3600000).toISOString(), image: `data/arome/runs/run/precip_h${String(lead).padStart(2, "0")}.png` })) };
+    const complete = { ...manifests(oldRun).forecast, publication_status: "complete" };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(
+      url.includes("forecast-complete.json") ? complete : url.includes("forecast.json") ? partial : { url: "" },
+    ))));
+
+    const latest = await getArome();
+    const fallback = await getAromeComplete();
+    expect(latest.publication_status).toBe("partial");
+    expect(latest.complete).toBe(false);
+    expect(latest.frames.map((frame) => frame.lead_hours)).toEqual([1, 2, 3]);
+    expect(latest.frames[0].precip_url).toContain("/runs/run/precip_h01.png");
+    expect(fallback.run_time).toBe(oldRun);
+    expect(fallback.complete).toBe(true);
+  });
+
   it("reloads raster and wind assets when filenames are reused for a new run", async () => {
     let run = oldRun;
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {

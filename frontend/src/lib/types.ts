@@ -155,6 +155,7 @@ export interface AromeResponse {
   hourly_precip_stops?: [number, RGB][];
   frames: AromeFrame[];
   complete: boolean;
+  publication_status?: "partial" | "complete";
 }
 
 export interface AromeNumericField {
@@ -170,6 +171,7 @@ export interface AromeNumericField {
   tile_size: number;
   grid: { west: number; east: number; north: number; south: number; step_degrees: number; width: number; height: number };
   frames: { lead_hours: number }[];
+  shards?: { url: string; index_url: string; frames: { lead_hours: number }[] }[];
 }
 
 export interface RadarFrames {

@@ -371,23 +371,24 @@ function proxiedNumericField(field: AromeNumericField, proxyBase: string): Arome
       return assetUrl;
     }
   };
-  return { ...field, url: proxyUrl(field.url), index_url: proxyUrl(field.index_url) };
+  return { ...field, url: proxyUrl(field.url), index_url: proxyUrl(field.index_url),
+    shards: field.shards?.map((shard) => ({ ...shard, url: proxyUrl(shard.url), index_url: proxyUrl(shard.index_url) })) };
 }
 
-async function forecastJson(): Promise<Json> {
-  const { data } = await getJson<Json>("data/arome/forecast.json", 300);
+async function forecastJson(file = "forecast.json"): Promise<Json> {
+  const { data } = await getJson<Json>(`data/arome/${file}`, 300);
   if (!data || !parse(data.run_time)) throw new Error("Catalogo AROME non disponibile");
   return data;
 }
 
-export async function getArome(): Promise<AromeResponse> {
-  const d = await forecastJson();
+async function getAromeFrom(file: string): Promise<AromeResponse> {
+  const d = await forecastJson(file);
   const proxyBase = await numericProxyBase();
   const run = parse(d.run_time)!;
   const runTime = iso(run)!;
   const frames: AromeFrame[] = ((d.frames as Json[]) ?? []).flatMap((f) => {
     const img = String(f.image ?? ""), vt = parse(f.valid_time);
-    return /^data\/arome\/precip_h\d{2}\.png$/.test(img) && vt
+    return /^data\/arome\/(?:runs\/[\w-]+\/)?precip_h\d{2}\.png$/.test(img) && vt
       ? [{ lead_hours: Number(f.lead_hours), valid_time: iso(vt)!, precip_url: aromeAsset(img, runTime), max_mm: num(f.max_mm) }] : [];
   });
   const horizon = Number(d.forecast_horizon_hours ?? 0);
@@ -407,9 +408,13 @@ export async function getArome(): Promise<AromeResponse> {
       : undefined),
     hourly_precip_stops: Array.isArray(d.hourly_precip_stops)
       ? d.hourly_precip_stops as AromeResponse["hourly_precip_stops"] : undefined,
-    frames, complete: horizon > 0 && frames.length === horizon,
+    frames, complete: d.publication_status === "complete" || horizon > 0 && frames.length === horizon,
+    publication_status: String(d.publication_status ?? (frames.length >= horizon ? "complete" : "partial")) as AromeResponse["publication_status"],
   };
 }
+
+export const getArome = () => getAromeFrom("forecast.json");
+export const getAromeComplete = () => getAromeFrom("forecast-complete.json");
 
 export async function getWindMeta(): Promise<WindMeta> {
   const { data } = await getJson<Json>("data/arome/wind_vectors.json", 300);
@@ -491,11 +496,14 @@ const numericTileCache = new Map<string, Promise<number | null>>();
 async function sampleNumericPoint(field: AromeNumericField, lon: number, lat: number, lead: number): Promise<number | null> {
   const g = field.grid;
   if (lon < g.west || lon > g.east || lat < g.south || lat > g.north) return null;
-  let indexTask = numericIndexCache.get(field.index_url);
+  const shard = field.shards?.find((item) => item.frames.some((frame) => frame.lead_hours === lead));
+  const indexUrl = shard?.index_url ?? field.index_url;
+  const packUrl = shard?.url ?? field.url;
+  let indexTask = numericIndexCache.get(indexUrl);
   if (!indexTask) {
-    indexTask = fetch(field.index_url).then((r) => { if (!r.ok) throw new Error("indice numerico non disponibile"); return r.json() as Promise<NumericIndex>; })
-      .catch((error) => { numericIndexCache.delete(field.index_url); throw error; });
-    numericIndexCache.set(field.index_url, indexTask);
+    indexTask = fetch(indexUrl).then((r) => { if (!r.ok) throw new Error("indice numerico non disponibile"); return r.json() as Promise<NumericIndex>; })
+      .catch((error) => { numericIndexCache.delete(indexUrl); throw error; });
+    numericIndexCache.set(indexUrl, indexTask);
     while (numericIndexCache.size > 12) numericIndexCache.delete(numericIndexCache.keys().next().value as string);
   }
   const index = await indexTask;
@@ -508,12 +516,12 @@ async function sampleNumericPoint(field: AromeNumericField, lon: number, lat: nu
   const tile = frame.tiles.find((t) => t.x === tx && t.y === ty);
   if (!tile) return null;
   const localX = x - tile.x, localY = y - tile.y;
-  const key = `${field.url}|${lead}|${tile.x}|${tile.y}`;
+  const key = `${packUrl}|${lead}|${tile.x}|${tile.y}`;
   let task = numericTileCache.get(key);
   if (!task) {
     task = (async () => {
       const end = tile.offset + tile.compressed_bytes - 1;
-      const response = await fetch(field.url, { headers: { Range: `bytes=${tile.offset}-${end}` } });
+      const response = await fetch(packUrl, { headers: { Range: `bytes=${tile.offset}-${end}` } });
       if (response.status !== 206) throw new Error("la fonte non supporta richieste Range");
       const raw = await new Response(response.body!.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
       const h = tile.height, w = tile.width, count = h * w, maskBytes = Math.ceil(count / 8);
