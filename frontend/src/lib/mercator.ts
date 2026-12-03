@@ -5,7 +5,7 @@
  * row by row into Mercator before display. Results are cached as object URLs.
  */
 const cache = new Map<string, Promise<string | null>>();
-const MAX = 14;
+const MAX = 6;
 
 const mercY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
 const invMercY = (y: number) => (Math.atan(Math.sinh(y)) * 180) / Math.PI;
@@ -36,10 +36,15 @@ async function warp(url: string, south: number, north: number): Promise<string |
 }
 
 export function mercatorImage(url: string, south: number, north: number): Promise<string | null> {
-  const hit = cache.get(url);
-  if (hit) return hit;
+  const key = `${url}|${south.toFixed(5)}|${north.toFixed(5)}`;
+  const hit = cache.get(key);
+  if (hit) {
+    cache.delete(key);
+    cache.set(key, hit);
+    return hit;
+  }
   const p = warp(url, south, north);
-  cache.set(url, p);
+  cache.set(key, p);
   while (cache.size > MAX) {
     const k = cache.keys().next().value as string;
     cache.get(k)?.then((u) => u && URL.revokeObjectURL(u));
