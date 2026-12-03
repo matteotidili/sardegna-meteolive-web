@@ -4,7 +4,21 @@ import { isSatelliteImage, waitForSatelliteImage } from "./satelliteImages";
 // (~11 MB decoded at 2801x1001), so bounding this cache avoids mobile memory
 // growth while making nearby slider stops instant. In-flight loads are shared.
 const decoded = new Map<string, Promise<HTMLImageElement>>();
-const DECODED_LIMIT = 4;
+const decodedBytes = new Map<string, number>();
+const DEVICE_MEMORY_GB = Number(typeof navigator === "undefined" ? 4 : (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4);
+const DECODED_BUDGET = (DEVICE_MEMORY_GB <= 4 ? 24 : 64) * 1024 * 1024;
+
+function trimDecodedCache() {
+  for (const key of decodedBytes.keys()) if (!decoded.has(key)) decodedBytes.delete(key);
+  let bytes = [...decodedBytes.values()].reduce((sum, value) => sum + value, 0);
+  while (decoded.size > 8 || bytes > DECODED_BUDGET) {
+    const oldest = decoded.keys().next().value as string | undefined;
+    if (!oldest) break;
+    decoded.delete(oldest);
+    bytes -= decodedBytes.get(oldest) ?? 0;
+    decodedBytes.delete(oldest);
+  }
+}
 
 function loadDecoded(url: string, timeoutMs: number): Promise<HTMLImageElement> {
   const cached = decoded.get(url);
@@ -28,7 +42,11 @@ function loadDecoded(url: string, timeoutMs: number): Promise<HTMLImageElement> 
       // HTMLImageElement.decode() avoids handing Leaflet a merely fetched but
       // not yet decoded frame. Some browsers reject decode after onload; in
       // that case the loaded image remains usable.
-      void (image.decode?.() ?? Promise.resolve()).catch(() => {}).then(() => resolve(image));
+      void (image.decode?.() ?? Promise.resolve()).catch(() => {}).then(() => {
+        decodedBytes.set(url, Math.max(1, image.naturalWidth * image.naturalHeight * 4));
+        trimDecodedCache();
+        resolve(image);
+      });
     };
     image.onerror = () => {
       clearTimeout(timer);
@@ -38,10 +56,7 @@ function loadDecoded(url: string, timeoutMs: number): Promise<HTMLImageElement> 
     image.src = url;
   });
   decoded.set(url, promise);
-  while (decoded.size > DECODED_LIMIT) {
-    const oldest = decoded.keys().next().value as string;
-    decoded.delete(oldest);
-  }
+  trimDecodedCache();
   void promise.catch(() => { if (decoded.get(url) === promise) decoded.delete(url); });
   return promise;
 }

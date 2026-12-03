@@ -16,7 +16,7 @@ import TimelinePlayer from "@/components/TimelinePlayer";
 import AlertBanner from "@/components/AlertBanner";
 import HealthDialog from "@/components/HealthDialog";
 import { AromeLegend, DpcAccumulationLegend, LightningLegend, LiveWindLegend, OperaLegend, RadarLegend, StationLegend } from "@/components/Legends";
-import { useAlerts, useArome, useAromePoint, useDpcAccumulation, useRadar, useRain48, useStations, useWindField, useWindMeta } from "@/hooks/useMeteo";
+import { useAlerts, useArome, useAromeComplete, useAromePoint, useDpcAccumulation, useRadar, useRain48, useStations, useWindField, useWindMeta } from "@/hooks/useMeteo";
 import { useIsDesktop, usePersistentState } from "@/hooks/usePersistentState";
 import { AROME_PRECIP_KEY, NETWORK_META, networkGroup, PARAMS, PARAM_BY_KEY, fmtDayTime, fmtTime, stationParameterLabel, type ParamKey } from "@/lib/meteo";
 import { mercatorImage } from "@/lib/mercator";
@@ -110,6 +110,7 @@ export default function Home() {
   const prefetching = useRef(new Map<string, AbortController>());
   const aromePrefetching = useRef(new Map<string, AbortController>());
   const aromePrefetchQueue = useRef(Promise.resolve());
+  const aromeFrameRequest = useRef<{ url: string; startedAt: number } | null>(null);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [flyTo, setFlyTo] = useState<{ lat: number; lon: number; seq: number } | null>(null);
@@ -135,6 +136,8 @@ export default function Home() {
   const accumulationQ = useDpcAccumulation(accumulationProduct);
   const radarNumericQ = useRadarNumericManifest(!!radarProduct);
   const aromeQ = useArome(true);
+  const [aromeRunMode, setAromeRunMode] = useState<"latest" | "complete">("latest");
+  const aromeCompleteQ = useAromeComplete(aromeQ.data?.publication_status === "partial" || aromeRunMode === "complete");
   const rain48Q = useRain48();
   const satProduct = anim.startsWith("sat-") ? anim.slice(4) : null;
   const [satellites, setSatellites] = usePersistentState<string[]>("satellite-stack", []);
@@ -183,7 +186,7 @@ export default function Home() {
     radarQ.data?.frames ?? [], radarNumericQ.data, radarProduct,
   ), [radarQ.data, radarNumericQ.data, radarProduct]);
   const rIdx = radarFrames.length ? Math.min(radarIdx ?? radarFrames.length - 1, radarFrames.length - 1) : 0;
-  const arome = aromeQ.data;
+  const arome = aromeRunMode === "complete" && aromeCompleteQ.data ? aromeCompleteQ.data : aromeQ.data;
   const aromeFrames = arome?.frames ?? [];
   const defaultLead = useMemo(() => {
     const now = Date.now();
@@ -202,6 +205,9 @@ export default function Home() {
   const accumulationLayer = accumulationProduct && accumulationQ.data ? { product: accumulationProduct, time: accumulationQ.data } : null;
   const mapRadarLayer = radarLayer ?? accumulationLayer;
   const aromeUrl = anim === "arome" ? aromeUrlAt(lIdx) : null;
+  useEffect(() => {
+    aromeFrameRequest.current = aromeUrl ? { url: aromeUrl, startedAt: performance.now() } : null;
+  }, [aromeUrl]);
   const sat = satProduct ? satQ.data : undefined;
   const satFrames = sat?.frames ?? [];
   const selectionIndex = satSelection ? satFrames.findIndex((time) => Date.parse(time) >= Date.parse(satSelection.time)) : -1;
@@ -309,6 +315,23 @@ export default function Home() {
     }
     if (modelGroup && overlay && key === `overlay:${overlay.url}`) {
       setShownModel({ renderer, group: modelGroup, label: marineGroup ? marineLabels[mIdx] : aromeLabels[lIdx] });
+      const request = aromeFrameRequest.current;
+      if (aromeUrl && key === `overlay:${aromeUrl}` && request?.url === aromeUrl
+        && new URLSearchParams(window.location.search).get("diagnostica") === "arome") {
+        const milliseconds = Math.max(0, performance.now() - request.startedAt);
+        const rows = ((window as Window & { __AROME_FRAME_METRICS__?: { ms: number; url: string; time: string }[] }).__AROME_FRAME_METRICS__ ??= []);
+        rows.push({ ms: Math.round(milliseconds * 100) / 100, url: aromeUrl, time: aromeFrames[lIdx]?.valid_time ?? "" });
+        if (rows.length > 200) rows.splice(0, rows.length - 200);
+        const sorted = rows.map((row) => row.ms).sort((a, b) => a - b);
+        const percentile = (fraction: number) => sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * fraction) - 1)];
+        console.info("AROME frame-ready", JSON.stringify({
+          ms: rows.at(-1)?.ms, n: sorted.length,
+          median_ms: percentile(0.5), p95_ms: percentile(0.95),
+          cache: (performance.getEntriesByName(aromeUrl).at(-1) as PerformanceResourceTiming | undefined)?.transferSize === 0
+            ? "browser-cache-or-cross-origin-hidden" : "network-or-uncached",
+          valid_time: aromeFrames[lIdx]?.valid_time,
+        }));
+      }
     }
     if (satCandidate && key.endsWith(satCandidate.url) && new URLSearchParams(window.location.search).get("diagnostica") === "satellite") {
       console.info("EUMETSAT", JSON.stringify({ frame: satFrames[sIdx], ...satelliteCache.snapshot() }));
@@ -442,9 +465,15 @@ export default function Home() {
 
   useEffect(() => {
     const active = aromePrefetching.current;
+    const prefetchOrder: number[] = [];
+    if (aromeFrames.length > 1) {
+      for (let distance = 1; distance < aromeFrames.length; distance++) {
+        prefetchOrder.push((lIdx + distance) % aromeFrames.length);
+        if (lIdx - distance >= 0) prefetchOrder.push(lIdx - distance);
+      }
+    }
     const urls = anim === "arome" && arome && aromeFrames.length
-      ? [-1, 1, 2].map((step) => aromeUrlAt((lIdx + step + aromeFrames.length) % aromeFrames.length))
-        .filter((url): url is string => !!url)
+      ? prefetchOrder.map((index) => aromeUrlAt(index)).filter((url): url is string => !!url)
       : [];
     const wanted = new Set(urls);
     for (const [url, controller] of active) {
@@ -455,8 +484,9 @@ export default function Home() {
       if (active.has(url)) continue;
       const controller = new AbortController();
       active.set(url, controller);
-      // Reprojection uses a full-resolution canvas. Serialize it and start in
-      // idle time so scrubbing never competes with the currently visible map.
+      // Prepare every available lead for the selected field, progressively.
+      // Keep the current frame interactive; queued work is cancelled when the
+      // run, parameter or playback selection changes.
       aromePrefetchQueue.current = aromePrefetchQueue.current.then(async () => {
         if (controller.signal.aborted) return;
         await new Promise<void>((resolve) => {
@@ -576,6 +606,8 @@ export default function Home() {
       if (next !== "none") setAccumulation(null);
       if (next === "marine" && anim !== "marine") requestAnimationFrame(() => mapControls.fitMediterranean());
     }} aromeParam={aromeParam} setAromeParam={setAromeParam} arome={arome}
+      hasCompleteArome={!!aromeCompleteQ.data && aromeQ.data?.publication_status === "partial"}
+      aromeRunMode={aromeRunMode} setAromeRunMode={(mode) => { setAromeRunMode(mode); setLeadIdx(null); setPlaying(false); }}
       showIspraBuoys={showIspraBuoys} setShowIspraBuoys={(on) => {
         setShowIspraBuoys(on);
         if (on) setParamKey("water_temp_c");

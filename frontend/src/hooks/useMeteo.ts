@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "@/lib/api";
 import { decodeWind } from "@/lib/windFlow";
 import {
-  getAlerts, getArome, getDemElevation, getFrp, getModelPoint, getOpera, getRadar, getRain48, getSatellite, getStationHistory,
+  getAlerts, getArome, getAromeComplete, getDemElevation, getFrp, getModelPoint, getOpera, getRadar, getRain48, getSatellite, getStationHistory,
   getAromePointValue, getDpcAccumulationTime, getGustGrid, getStations, getWindMeta,
 } from "@/lib/clientData";
 import type { PointValue, RadarFrames, Station, WindGrid } from "@/lib/types";
@@ -45,7 +45,10 @@ export const useAlerts = () =>
   useQuery({ queryKey: ["alerts"], queryFn: getAlerts, refetchInterval: 5 * 60_000, refetchOnWindowFocus: "always", retry: 1 });
 
 export const useArome = (enabled = true) =>
-  useQuery({ queryKey: ["arome"], queryFn: getArome, refetchInterval: 15 * 60_000, enabled, retry: 1 });
+  useQuery({ queryKey: ["arome"], queryFn: getArome, refetchInterval: 5 * 60_000, refetchOnWindowFocus: "always", enabled, retry: 1 });
+
+export const useAromeComplete = (enabled = true) =>
+  useQuery({ queryKey: ["arome-complete"], queryFn: getAromeComplete, staleTime: 5 * 60_000, refetchInterval: 5 * 60_000, enabled, retry: 1 });
 
 export const useDpcAccumulation = (product: string | null) =>
   useQuery({ queryKey: ["dpc-accumulation", product], queryFn: ({ signal }) => getDpcAccumulationTime(product!, signal), enabled: !!product,
