@@ -1,6 +1,6 @@
 import { WEBCAMS } from "@/lib/webcams";
 import { useSatelliteStack } from "@/hooks/useSatelliteStack";
-import { satelliteCache, satellitePrefetchOrder, satelliteStackUrl, satelliteSandwichUrl, sandwichDaylight } from "@/lib/satelliteImages";
+import { satelliteCache, satelliteNeighbors, satellitePrefetchBudget, satelliteStackUrl, satelliteSandwichUrl, sandwichDaylight } from "@/lib/satelliteImages";
 import { preloadOverlayImage } from "@/lib/overlayImage";
 import { prefetchDpcFrame } from "@/lib/dpcRadar";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -271,9 +271,14 @@ export default function Home() {
     }).catch(() => {});
     return () => controller.abort();
   }, [satDetailUrl]);
-  const satCandidate = sat && satRenderBounds && satUrl ? {
-    url: satUrl, bounds: satRenderBounds, warp: false, attribution: sat.attribution, group: "satellite",
-    detail: satDetailUrl && satDetailBounds ? { url: satDetailUrl, bounds: satDetailBounds } : undefined,
+  // Display one high-detail WMS image for the current viewport. Fetching both
+  // the panorama and the crop for every timestamp doubles upstream render work;
+  // the buffered crop covers the viewport and the previous frame stays mounted
+  // until its replacement has decoded.
+  const satFrameBounds = satDetailBounds ?? satRenderBounds;
+  const satFrameUrl = satDetailUrl ?? satUrl;
+  const satCandidate = sat && satFrameBounds && satFrameUrl ? {
+    url: satFrameUrl, bounds: satFrameBounds, warp: false, attribution: sat.attribution, group: "satellite",
   } : null;
   const [shownSatellite, setShownSatellite] = useState<{
     renderer: object; overlay: NonNullable<typeof satCandidate>; time: string; label: string;
@@ -438,27 +443,35 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, frameReady, speed, rIdx, lIdx, sIdx, mIdx, currentKey, satUrls, satDetailUrls]);
 
-  // Warm the complete three-hour satellite sequence so historical scrubbing
-  // uses decoded in-memory frames instead of waiting for EUMETSAT WMS renders.
-  // Retain requests while the slider moves; cancel only when product/viewport URLs change.
+  // Keep a small decoded window around the selected frame. EUMETSAT WMS
+  // renders are expensive; queueing the whole archive starves the visible frame
+  // and increases memory/traffic without making distant scrubbing immediate.
   useEffect(() => {
-    const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-    const conserve = connection?.saveData || connection?.effectiveType?.endsWith("2g");
+    const nav = navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+      deviceMemory?: number;
+    };
+    const connection = nav.connection;
+    const conserve = connection?.saveData || /^(slow-)?2g$/.test(connection?.effectiveType ?? "");
+    const budget = satellitePrefetchBudget({
+      deviceMemoryGb: nav.deviceMemory,
+      smallViewport: window.matchMedia("(max-width: 700px)").matches,
+      saveData: !!conserve,
+      playing,
+    });
     const direction = satSelection?.direction ?? -1;
-    // At zoom levels with a detail crop, warm the entire high-resolution
-    // timeline rather than the low-resolution panorama used for wide views.
+    // The viewport crop has native 2048 px dimensions and fully covers the
+    // current view, so prefer it over a second panorama request.
     const frameUrls = satDetailUrls.length ? satDetailUrls : satUrls;
-    const ordered = satellitePrefetchOrder(sIdx, frameUrls.length, direction, !!conserve && !satDetailUrls.length);
-    // Keep an in-flight prefetch alive if the slider lands on that frame;
-    // the visible overlay will join/promote the same cache entry.
-    const wanted = new Set(satProduct ? frameUrls : []);
+    const ordered = satelliteNeighbors(sIdx, frameUrls.length, direction, playing, conserve).slice(0, budget);
+    const wanted = new Set(satProduct ? ordered.map((index) => frameUrls[index]).filter((url): url is string => !!url) : []);
     for (const [url, controller] of prefetching.current) {
       if (!wanted.has(url)) {
         controller.abort();
         prefetching.current.delete(url);
       }
     }
-    for (const url of ordered.map((index) => frameUrls[index]).filter((url): url is string => !!url)) {
+    for (const url of wanted) {
       if (prefetching.current.has(url)) continue;
       const controller = new AbortController();
       prefetching.current.set(url, controller);
@@ -466,7 +479,7 @@ export default function Home() {
         if (prefetching.current.get(url) === controller) prefetching.current.delete(url);
       });
     }
-  }, [satProduct, satUrls, satDetailUrls, sIdx, satSelection?.direction]);
+  }, [satProduct, satUrls, satDetailUrls, sIdx, satSelection?.direction, playing]);
   useEffect(() => {
     const pending = prefetching.current;
     return () => { for (const controller of pending.values()) controller.abort(); pending.clear(); };
