@@ -570,7 +570,7 @@ export default function Home() {
       labels={aromeLabels}
       index={lIdx} setIndex={setLeadIdx} playing={playing} setPlaying={setPlaying} speed={speed} setSpeed={setSpeed}
       loading={!frameReady} displayedLabel={displayedModelLabel} legend={<AromeLegend meta={aromeMeta} isPrecip={aromeParam === AROME_PRECIP_KEY} hourlyPrecipStops={arome.hourly_precip_stops} />}
-      note={`Corsa ${fmtTime(arome.run_time)} (età ${String(arome.run_age_hours).replace(".", ",")} h) · ${arome.producer} · clicca sulla mappa per interrogare un punto. Celle senza dati trasparenti.${windQ.data && windOn && !mode3d ? " Flussi 10 m animati in base alle raffiche previste." : ""}${frameFailed ? " Frame non disponibile." : ""}`}
+      note={windQ.data && windOn && !mode3d ? `Flussi 10 m animati in base alle raffiche previste.${frameFailed ? " Frame non disponibile." : ""}` : frameFailed ? "Frame non disponibile." : undefined}
     />
   ) : sat ? (
     <TimelinePlayer
