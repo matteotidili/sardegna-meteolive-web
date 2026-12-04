@@ -51,29 +51,59 @@ async function scenario(name, viewport, mobile) {
   assert.ok(maps.length >= 1, name + ": deve essere stata inviata una GetMap EUMETSAT");
   assert.equal(maps[0].searchParams.get("width"), "2048", name + ": deve mantenere la risoluzione sorgente nativa");
 
-  const firstTime = await label.innerText();
-  const startScrub = Date.now();
-  await page.getByTestId("radar-timeline-slider").press("ArrowLeft");
+  const slider = page.getByTestId("radar-timeline-slider");
+  const frameReady = (arg) => {
+    const labelText = document.querySelector('[data-testid="timeline-current-label"]')?.textContent ?? "";
+    const frames = [...document.querySelectorAll("img.leaflet-image-layer")];
+    return labelText === arg.time && frames.length === 1 && frames[0].complete
+      && frames[0].naturalWidth >= 2048 && frames[0].getAttribute("src") === arg.src;
+  };
+  const firstMapTime = maps[0].searchParams.get("time");
+  const startNeighbor = Date.now();
+  await slider.press("ArrowLeft");
   await page.waitForFunction((arg) => {
     const labelText = document.querySelector('[data-testid="timeline-current-label"]')?.textContent ?? "";
     const frames = [...document.querySelectorAll("img.leaflet-image-layer")];
     return labelText !== arg.time && frames.length === 1 && frames[0].complete
       && frames[0].naturalWidth >= 2048 && frames[0].getAttribute("src") !== arg.src;
   }, { time: firstTime, src: firstSrc }, { timeout: 30000 });
-  const warmScrubMs = Date.now() - startScrub;
+  const neighborLoadMs = Date.now() - startNeighbor;
+  const neighborTime = await label.innerText();
+  const neighborSrc = await page.locator("img.leaflet-image-layer").last().getAttribute("src");
 
+  const firstRequestCount = maps.filter((u) => u.searchParams.get("time") === firstMapTime).length;
+  const startWarm = Date.now();
+  await slider.press("ArrowRight");
+  await page.waitForFunction(frameReady, { time: firstTime, src: firstSrc }, { timeout: 10000 });
+  const warmScrubMs = Date.now() - startWarm;
+  assert.equal(maps.filter((u) => u.searchParams.get("time") === firstMapTime).length, firstRequestCount,
+    name + ": il ritorno al frame già decodificato non deve inviare una nuova GetMap");
+
+  await slider.press("ArrowLeft");
+  await page.waitForFunction((arg) => {
+    const labelText = document.querySelector('[data-testid="timeline-current-label"]')?.textContent ?? "";
+    const frames = [...document.querySelectorAll("img.leaflet-image-layer")];
+    return labelText === arg.time && frames.length === 1 && frames[0].complete
+      && frames[0].naturalWidth >= 2048 && frames[0].getAttribute("src") === arg.src;
+  }, { time: neighborTime, src: neighborSrc }, { timeout: 10000 });
   const beforePlay = await label.innerText();
+  const beforePlaySrc = await page.locator("img.leaflet-image-layer").last().getAttribute("src");
   const startAnimation = Date.now();
   const play = page.getByTestId("radar-timeline-play-btn");
   await play.click();
-  await page.waitForFunction((time) => (document.querySelector('[data-testid="timeline-current-label"]')?.textContent ?? "") !== time,
-    beforePlay, { timeout: 30000 });
+  await page.waitForFunction((arg) => {
+    const labelText = document.querySelector('[data-testid="timeline-current-label"]')?.textContent ?? "";
+    const frames = [...document.querySelectorAll("img.leaflet-image-layer")];
+    return labelText !== arg.time && frames.length === 1 && frames[0].complete
+      && frames[0].naturalWidth >= 2048 && frames[0].getAttribute("src") !== arg.src;
+  }, { time: beforePlay, src: beforePlaySrc }, { timeout: 30000 });
   const animationStepMs = Date.now() - startAnimation;
   await play.click();
 
   assert.deepEqual(errors, [], name + ": errori JavaScript");
   console.log("SATELLITE LIVE " + name, JSON.stringify({
     cold_open_ms: coldOpenMs,
+    neighbor_load_ms: neighborLoadMs,
     warm_scrub_ms: warmScrubMs,
     animation_step_ms: animationStepMs,
     map_requests: maps.length,
