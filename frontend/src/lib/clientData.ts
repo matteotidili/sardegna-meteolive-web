@@ -376,7 +376,7 @@ function proxiedNumericField(field: AromeNumericField, proxyBase: string): Arome
 }
 
 async function forecastJson(file = "forecast.json"): Promise<Json> {
-  const { data } = await getJson<Json>(`data/arome/${file}`, 300);
+  const { data } = await getJson<Json>(`data/arome/${file}`, 60);
   if (!data || !parse(data.run_time)) throw new Error("Catalogo AROME non disponibile");
   return data;
 }
@@ -474,7 +474,7 @@ export async function getAromePointValue(
   let value: number | null = null;
   let decimals = 1;
   let method = "dato numerico originale non disponibile";
-  const catalog = await forecastJson();
+  const catalog = await forecastJson("forecast-complete.json");
   const rawNumeric = (catalog.numeric_fields as Record<string, AromeNumericField> | undefined)?.[key];
   const proxyBase = await numericProxyBase();
   const numeric = rawNumeric ? proxiedNumericField(rawNumeric, proxyBase) : undefined;
