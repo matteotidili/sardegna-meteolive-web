@@ -163,7 +163,7 @@ export default function LayerPanel(p: Props) {
       <div className={SECTION}>Modello numerico</div>
       <Toggle testid="layer-toggle-arome" on={p.anim === "arome"} onClick={() => toggleAnim("arome")}
         icon={<CloudSun className="size-4" />} title="AROME-France HD"
-        sub={p.arome ? `Corsa ${p.arome.run_time.slice(11, 16)}Z · griglia 0,01°` : "Météo-France · griglia 0,01°"} />
+        sub="Météo-France · griglia 0,01°" />
       {p.anim === "arome" && (
         <div className="space-y-2.5 rounded-xl border border-sky-900/70 bg-gradient-to-b from-slate-900/95 to-slate-950/90 p-2.5" data-testid="arome-controls">
           <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-2">
