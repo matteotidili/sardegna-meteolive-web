@@ -16,7 +16,7 @@ import TimelinePlayer from "@/components/TimelinePlayer";
 import AlertBanner from "@/components/AlertBanner";
 import HealthDialog from "@/components/HealthDialog";
 import { AromeLegend, DpcAccumulationLegend, LightningLegend, LiveWindLegend, OperaLegend, RadarLegend, StationLegend } from "@/components/Legends";
-import { useAlerts, useArome, useAromeComplete, useAromePoint, useDpcAccumulation, useRadar, useRain48, useStations, useWindField, useWindMeta } from "@/hooks/useMeteo";
+import { useAlerts, useAromeComplete, useAromePoint, useDpcAccumulation, useRadar, useRain48, useStations, useWindField, useWindMeta } from "@/hooks/useMeteo";
 import { useIsDesktop, usePersistentState } from "@/hooks/usePersistentState";
 import { AROME_PRECIP_KEY, NETWORK_META, networkGroup, PARAMS, PARAM_BY_KEY, fmtDayTime, fmtTime, stationParameterLabel, type ParamKey } from "@/lib/meteo";
 import { mercatorImage } from "@/lib/mercator";
@@ -135,9 +135,8 @@ export default function Home() {
   const accumulationProduct = anim === "none" ? accumulation : null;
   const accumulationQ = useDpcAccumulation(accumulationProduct);
   const radarNumericQ = useRadarNumericManifest(!!radarProduct);
-  const aromeQ = useArome(true);
-  const [aromeRunMode, setAromeRunMode] = useState<"latest" | "complete">("latest");
-  const aromeCompleteQ = useAromeComplete(aromeQ.data?.publication_status === "partial" || aromeRunMode === "complete");
+  const aromeCompleteQ = useAromeComplete(true);
+  const arome = aromeCompleteQ.data;
   const rain48Q = useRain48();
   const satProduct = anim.startsWith("sat-") ? anim.slice(4) : null;
   const [satellites, setSatellites] = usePersistentState<string[]>("satellite-stack", []);
@@ -186,7 +185,6 @@ export default function Home() {
     radarQ.data?.frames ?? [], radarNumericQ.data, radarProduct,
   ), [radarQ.data, radarNumericQ.data, radarProduct]);
   const rIdx = radarFrames.length ? Math.min(radarIdx ?? radarFrames.length - 1, radarFrames.length - 1) : 0;
-  const arome = aromeRunMode === "complete" && aromeCompleteQ.data ? aromeCompleteQ.data : aromeQ.data;
   const aromeFrames = arome?.frames ?? [];
   const defaultLead = useMemo(() => {
     const now = Date.now();
@@ -194,6 +192,17 @@ export default function Home() {
     return i < 0 ? 0 : i;
   }, [aromeFrames]);
   const lIdx = aromeFrames.length ? Math.min(leadIdx ?? defaultLead, aromeFrames.length - 1) : 0;
+  const aromeSelectionRef = useRef<{ runTime: string; validTime: string | null } | null>(null);
+  useEffect(() => {
+    if (!arome || !aromeFrames.length) return;
+    const previous = aromeSelectionRef.current;
+    if (previous && previous.runTime !== arome.run_time) {
+      const sameValidTime = previous.validTime ? aromeFrames.findIndex((frame) => frame.valid_time === previous.validTime) : -1;
+      setLeadIdx(sameValidTime >= 0 ? sameValidTime : null);
+      setPlaying(false);
+    }
+    aromeSelectionRef.current = { runTime: arome.run_time, validTime: aromeFrames[lIdx]?.valid_time ?? null };
+  }, [arome?.run_time, aromeFrames, lIdx]);
   const aromeUrlAt = useCallback((i: number) => {
     const f = aromeFrames[i];
     if (!f || !arome) return null;
@@ -606,8 +615,6 @@ export default function Home() {
       if (next !== "none") setAccumulation(null);
       if (next === "marine" && anim !== "marine") requestAnimationFrame(() => mapControls.fitMediterranean());
     }} aromeParam={aromeParam} setAromeParam={setAromeParam} arome={arome}
-      hasCompleteArome={!!aromeCompleteQ.data && aromeQ.data?.publication_status === "partial"}
-      aromeRunMode={aromeRunMode} setAromeRunMode={(mode) => { setAromeRunMode(mode); setLeadIdx(null); setPlaying(false); }}
       showIspraBuoys={showIspraBuoys} setShowIspraBuoys={(on) => {
         setShowIspraBuoys(on);
         if (on) setParamKey("water_temp_c");
