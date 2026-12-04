@@ -51,6 +51,7 @@ async function scenario(name, viewport, mobile) {
   assert.ok(maps.length >= 1, name + ": deve essere stata inviata una GetMap EUMETSAT");
   assert.equal(maps[0].searchParams.get("width"), "2048", name + ": deve mantenere la risoluzione sorgente nativa");
 
+  const firstTime = await label.innerText();
   const slider = page.getByTestId("radar-timeline-slider");
   const frameReady = (arg) => {
     const labelText = document.querySelector('[data-testid="timeline-current-label"]')?.textContent ?? "";
