@@ -601,7 +601,7 @@ export default function Home() {
         ["#ffffff", "Nubi d’acqua sopraffusa"],
         ["#71ff28", "Neve e ghiaccio al suolo"],
       ].map(([color, text]) => <div key={text} className="flex items-center gap-1"><span className="h-3 w-3 shrink-0 rounded" style={{backgroundColor: color}} />{text}</div>)}</div><p>Colori indicativi · prodotto diurno.</p><a href="https://user.eumetsat.int/s3/eup-strapi-media/QG_Cloud_Type_RGB_ab06957dd1.pdf" target="_blank" rel="noreferrer">Guida EUMETSAT / EUMeTrain</a></details> : undefined}
-      note={`${sat.attribution} · Mediterraneo · passo ${sat.step_minutes} min.${sat.daytime_only ? " Prodotto diurno: di notte l'immagine è scura." : ""}${satQ.isError ? " Catalogo temporaneamente indisponibile, archivio precedente in uso." : ""}${frameFailed ? " Fotogramma non disponibile. Resta l’ultima immagine caricata, se presente." : ""}`}
+      note={`${sat.attribution} · Mediterraneo · passo ${sat.step_minutes} min.${sat.daytime_only ? " Prodotto diurno: di notte l'immagine è scura." : ""}${satQ.isError ? " Catalogo temporaneamente indisponibile, archivio precedente in uso." : ""}${!frameReady ? (shownSat ? " Aggiornamento EUMETSAT in corso · resta visibile l’ultimo frame." : " Caricamento del frame EUMETSAT in corso…") : ""}${frameFailed ? " Fotogramma non disponibile. Resta l’ultima immagine caricata, se presente." : ""}`}
     />
   ) : satProduct && (satQ.isError || satQ.isLoading) ? (
     <div className="pointer-events-auto rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-xs text-slate-300" data-testid="satellite-status">
