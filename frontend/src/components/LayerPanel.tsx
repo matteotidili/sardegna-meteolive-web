@@ -35,9 +35,6 @@ interface Props {
   aromeParam: string;
   setAromeParam: (k: string) => void;
   arome: AromeResponse | undefined;
-  hasCompleteArome: boolean;
-  aromeRunMode: "latest" | "complete";
-  setAromeRunMode: (mode: "latest" | "complete") => void;
   opacity: number;
   setOpacity: (n: number) => void;
   webcams: boolean;
@@ -174,14 +171,7 @@ export default function LayerPanel(p: Props) {
               <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-300"><span className="size-1.5 rounded-full bg-sky-400" />AROME HD <span className="text-slate-600">·</span> 0,01°</div>
               <div className="mt-1 truncate text-[11px] text-slate-400">{p.arome ? `Inizializzazione ${p.arome.run_time.slice(11, 16)} UTC · ${new Date(p.arome.run_time).toLocaleDateString("it-IT", { timeZone: "UTC", day: "2-digit", month: "short" })}` : "Catalogo in caricamento"}</div>
             </div>
-            <span className={cn("shrink-0 rounded-full border px-2 py-1 text-[9px] font-semibold", p.arome?.complete ? "border-emerald-800 bg-emerald-950/70 text-emerald-300" : "border-amber-800 bg-amber-950/60 text-amber-200")}>{p.arome ? `${p.arome.frames.length}/${p.arome.horizon_hours} h${p.arome.complete ? "" : " · aggiornamento"}` : "…"}</span>
           </div>
-          {p.hasCompleteArome && <div className="grid grid-cols-2 gap-1" role="group" aria-label="Corsa AROME">
-            <button type="button" data-testid="arome-run-latest" aria-pressed={p.aromeRunMode === "latest"} onClick={() => p.setAromeRunMode("latest")}
-              className={cn("rounded-md border px-2 py-1.5 text-[10px]", p.aromeRunMode === "latest" ? "border-sky-600 bg-sky-950/70 text-sky-200" : "border-slate-800 text-slate-400")}>Ultima in aggiornamento</button>
-            <button type="button" data-testid="arome-run-complete" aria-pressed={p.aromeRunMode === "complete"} onClick={() => p.setAromeRunMode("complete")}
-              className={cn("rounded-md border px-2 py-1.5 text-[10px]", p.aromeRunMode === "complete" ? "border-emerald-700 bg-emerald-950/60 text-emerald-200" : "border-slate-800 text-slate-400")}>Ultima completa</button>
-          </div>}
           <div className="space-y-1">
             <div className="text-[9px] font-semibold uppercase tracking-[0.14em] text-slate-500">Parametro</div>
             <div className="grid grid-cols-3 gap-1" role="group" aria-label="Categoria dei parametri AROME">
