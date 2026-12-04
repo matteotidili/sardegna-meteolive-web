@@ -323,8 +323,7 @@ export default function Home() {
   const onLayerReady = (key: string) => {
     setReadyFrame({ renderer, key });
     if (radarLayer && key === radarFrameKey(radarLayer)) setShownRadar({ renderer, ...radarLayer });
-    if (satCandidate && key === `overlay:${satCandidate.url}`
-      && (!satCandidate.detail || satelliteCache.isPrepared(satCandidate.detail.url))) {
+    if (satCandidate && key === `overlay:${satCandidate.url}`) {
       setShownSatellite({ renderer, overlay: satCandidate, time: satFrames[sIdx], label: sat!.label });
     }
     if (modelGroup && overlay && key === `overlay:${overlay.url}`) {
