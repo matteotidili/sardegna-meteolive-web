@@ -370,16 +370,18 @@ export function satellitePrefetchSequence(index: number, length: number, directi
   const step = direction < 0 ? -1 : 1;
   const ordered: number[] = [];
   const seen = new Set<number>([start]);
-  for (let distance = 1; distance < length; distance++) {
-    const first = (start + step * distance + length * length) % length;
-    const second = (start - step * distance + length * length) % length;
-    if (!seen.has(first)) { ordered.push(first); seen.add(first); }
-    // During playback, prepare the next two scans in sequence before looking backward.
-    if (!(playing && distance <= 2) && !seen.has(second)) { ordered.push(second); seen.add(second); }
-  }
-  for (let distance = 1; distance < length; distance++) {
-    const other = (start - step * distance + length * length) % length;
-    if (!seen.has(other)) { ordered.push(other); seen.add(other); }
+  const add = (distance: number, sign: number) => {
+    const frame = (start + sign * step * distance + length * length) % length;
+    if (!seen.has(frame)) { ordered.push(frame); seen.add(frame); }
+  };
+  if (playing) {
+    for (let distance = 1; distance < length; distance++) add(distance, 1);
+    for (let distance = 1; distance < length; distance++) add(distance, -1);
+  } else {
+    for (let distance = 1; distance < length; distance++) {
+      add(distance, 1);
+      add(distance, -1);
+    }
   }
   return ordered;
 }
