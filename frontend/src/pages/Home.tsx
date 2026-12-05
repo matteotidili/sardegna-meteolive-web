@@ -1,6 +1,6 @@
 import { WEBCAMS } from "@/lib/webcams";
 import { useSatelliteStack } from "@/hooks/useSatelliteStack";
-import { satelliteCache, satelliteNeighbors, satellitePrefetchBudget, satellitePrefetchSequence, satelliteStackUrl, satelliteSandwichUrl, sandwichDaylight } from "@/lib/satelliteImages";
+import { createSatellitePrefetchScheduler, satelliteCache, satellitePrefetchBudget, satelliteStackUrl, satelliteSandwichUrl, sandwichDaylight } from "@/lib/satelliteImages";
 import { preloadOverlayImage } from "@/lib/overlayImage";
 import { prefetchDpcFrame } from "@/lib/dpcRadar";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -44,6 +44,8 @@ const MapView3D = lazy(() => import("@/components/MapView3D"));
 const BASEMAP_LABEL: Record<Basemap, string> = { dark: "Operativa scura", satellite: "Satellite", light: "Chiara", streets: "Stradale", relief: "Rilievo" };
 const DEFAULT_VIEW: MapViewState = { center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM };
 const BASE_DELAY = 900; // ms per frame at 1×
+const EMPTY_SATELLITE_FRAMES: string[] = [];
+const satellitePrefetchScheduler = createSatellitePrefetchScheduler();
 
 export default function Home() {
   const isDesktop = useIsDesktop();
@@ -107,7 +109,6 @@ export default function Home() {
   const [bbox, setBbox] = useState<[number, number, number, number] | null>(null);
   const [satSelection, setSatSelection] = useState<{ time: string; direction: number } | null>(null);
   const [preparedSatelliteDetail, setPreparedSatelliteDetail] = useState("");
-  const prefetching = useRef(new Map<string, AbortController>());
   const aromePrefetching = useRef(new Map<string, AbortController>());
   const aromePrefetchQueue = useRef(Promise.resolve());
   const aromeFrameRequest = useRef<{ url: string; startedAt: number } | null>(null);
@@ -218,7 +219,11 @@ export default function Home() {
     aromeFrameRequest.current = aromeUrl ? { url: aromeUrl, startedAt: performance.now() } : null;
   }, [aromeUrl]);
   const sat = satProduct ? satQ.data : undefined;
-  const satFrames = sat?.frames ?? [];
+  const [retainedSat, setRetainedSat] = useState<typeof sat>(undefined);
+  useEffect(() => { if (sat) setRetainedSat(sat); }, [sat]);
+  const timelineSat = sat ?? retainedSat;
+  const satFrames = sat?.frames ?? timelineSat?.frames ?? EMPTY_SATELLITE_FRAMES;
+  const satelliteLabels = useMemo(() => satFrames.map((time) => fmtTime(time)), [satFrames]);
   const selectionIndex = satSelection ? satFrames.findIndex((time) => Date.parse(time) >= Date.parse(satSelection.time)) : -1;
   const sIdx = selectionIndex < 0 ? Math.max(0, satFrames.length - 1) : selectionIndex;
   const satDomainBounds = useMemo(() => sat ? satelliteRegionBounds(sat.bounds) : null, [sat]);
@@ -287,11 +292,11 @@ export default function Home() {
   const [shownRadar, setShownRadar] = useState<{ renderer: object; product: string; time: string } | null>(null);
   const displayedRadar = radarProduct && shownRadar?.renderer === renderer && shownRadar.product === radarProduct
     ? shownRadar : null;
-  const selectSatellite = (index: number, direction = Math.sign(index - sIdx)) => {
+  const selectSatellite = useCallback((index: number, direction = Math.sign(index - sIdx)) => {
     if (!satFrames[index]) return;
     setSatSelection({ time: satFrames[index], direction: direction || satSelection?.direction || -1 });
     if (readyKey.startsWith("overlay-error:")) setReadyFrame(null);
-  };
+  }, [satFrames, sIdx, satSelection?.direction, readyKey]);
   const marineFrames = marine?.frames ?? [];
   const defaultMarineIdx = useMemo(() => {
     const idx = marineFrames.findIndex((time) => Date.parse(time) >= Date.now());
@@ -426,7 +431,7 @@ export default function Home() {
       } else if (satFrames.length > 1) {
         const frames = satDetailUrls.length ? satDetailUrls : satUrls;
         const url = frames[(sIdx + 1) % frames.length];
-        if (url) await satelliteCache.prefetch(url, controller.signal);
+        if (url) await satelliteCache.prepare(url, controller.signal);
       }
       if (cancelled) return;
       timer = window.setTimeout(() => {
@@ -442,9 +447,14 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, frameReady, speed, rIdx, lIdx, sIdx, mIdx, currentKey, satUrls, satDetailUrls]);
 
-  // Keep a small decoded window around the selected frame. EUMETSAT WMS
-  // renders are expensive; queueing the whole archive starves the visible frame
-  // and increases memory/traffic without making distant scrubbing immediate.
+  // One shared priority scheduler serves scrubbing, playback and archive filling.
+  // It keeps in-flight WMS renders across index updates, reprioritizes queued work,
+  // and only aborts work when its product/viewport leaves the active archive.
+  const satelliteFrameUrls = satDetailUrls.length ? satDetailUrls : satUrls;
+  const satellitePrefetchScope = useMemo(() => satProduct ? JSON.stringify([
+    satProduct, satDetailBounds ?? satRenderBounds, isDesktop,
+    satQ.catalogs.map((catalog) => [catalog.wms_url, catalog.layer, catalog.format]),
+  ]) : "", [satProduct, satDetailBounds, satRenderBounds, isDesktop, satQ.catalogs]);
   useEffect(() => {
     const nav = navigator as Navigator & {
       connection?: { saveData?: boolean; effectiveType?: string };
@@ -452,59 +462,22 @@ export default function Home() {
     };
     const connection = nav.connection;
     const conserve = connection?.saveData || /^(slow-)?2g$/.test(connection?.effectiveType ?? "");
-    const budget = satellitePrefetchBudget({
+    const concurrency = satellitePrefetchBudget({
       deviceMemoryGb: nav.deviceMemory,
       smallViewport: window.matchMedia("(max-width: 700px)").matches,
       saveData: !!conserve,
       playing,
     });
-    const direction = satSelection?.direction ?? -1;
-    // The viewport crop has native 2048 px dimensions and fully covers the
-    // current view, so prefer it over a second panorama request.
-    const frameUrls = satDetailUrls.length ? satDetailUrls : satUrls;
-    const ordered = satelliteNeighbors(sIdx, frameUrls.length, direction, playing, conserve).slice(0, budget);
-    const wanted = new Set(satProduct ? ordered.map((index) => frameUrls[index]).filter((url): url is string => !!url) : []);
-    for (const [url, controller] of prefetching.current) {
-      if (!wanted.has(url)) {
-        controller.abort();
-        prefetching.current.delete(url);
-      }
-    }
-    for (const url of wanted) {
-      if (prefetching.current.has(url)) continue;
-      const controller = new AbortController();
-      prefetching.current.set(url, controller);
-      void satelliteCache.prefetch(url, controller.signal).catch(() => {}).finally(() => {
-        if (prefetching.current.get(url) === controller) prefetching.current.delete(url);
-      });
-    }
-  }, [satProduct, satUrls, satDetailUrls, sIdx, satSelection?.direction, playing]);
-  // Fill the complete three-hour archive into the bounded memory/IndexedDB
-  // caches in the background. Keep this queue alive while the slider moves;
-  // the WMS request is made once per immutable frame/viewport, then reused.
-  useEffect(() => {
-    if (!satProduct) return;
-    const frames = satDetailUrls.length ? satDetailUrls : satUrls;
-    const controller = new AbortController();
-    const ordered = satellitePrefetchSequence(sIdx, frames.length);
-    void (async () => {
-      for (const index of ordered) {
-        if (controller.signal.aborted) return;
-        const url = frames[index];
-        if (!url) continue;
-        try { await satelliteCache.prefetch(url, controller.signal); }
-        catch { if (controller.signal.aborted) return; }
-      }
-    })();
-    return () => controller.abort();
-    // Start once per product/viewport archive; do not restart on slider movement.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [satProduct, satUrls, satDetailUrls]);
-
-  useEffect(() => {
-    const pending = prefetching.current;
-    return () => { for (const controller of pending.values()) controller.abort(); pending.clear(); };
-  }, []);
+    satellitePrefetchScheduler.update({
+      scope: satellitePrefetchScope,
+      urls: satelliteFrameUrls,
+      index: sIdx,
+      direction: satSelection?.direction ?? -1,
+      playing,
+      concurrency,
+    });
+  }, [satProduct, satellitePrefetchScope, satelliteFrameUrls, sIdx, satSelection?.direction, playing]);
+  useEffect(() => () => satellitePrefetchScheduler.cancel(), []);
 
   useEffect(() => {
     const active = aromePrefetching.current;
@@ -572,6 +545,25 @@ export default function Home() {
     };
   }, [aromePoint, anim, aromeUrl, readyKey, arome, aromeParam, aromePointStops, aromeMeta, aromeFrames, lIdx]);
   const aromePointQ = useAromePoint(aromePointRequest);
+  const satelliteLegend = useMemo<React.ReactNode>(() => {
+    if (satProduct === "sandwich") return undefined;
+    if (satProduct === "rdt") return <div className="text-[10px] text-slate-200"><span className="mr-1 inline-block h-3 w-3 border-2 border-red-500" />Contorni delle celle convettive identificate dal satellite · RDT (NWC SAF)</div>;
+    if (satProduct !== "cloudtype") return undefined;
+    return <details className="text-[10px] text-slate-200"><summary className="cursor-pointer">Legenda Cloud Type RGB · italiano</summary><div className="grid grid-cols-2 gap-1 py-2">{[
+      ["#df2929", "Cirri sottili; rosso più scuro sul mare"],
+      ["#ffee35", "Nubi spesse di ghiaccio; ghiaccio alla sommità"],
+      ["#6752b3", "Terra emersa (blu/viola)"],
+      ["#a4ecf2", "Nubi d’acqua basse e medie"],
+      ["#41964b", "Nubi a fase mista basse e medie"],
+      ["#ed58c1", "Nubi d’acqua alte e sottili; aranciate con ghiaccio"],
+      ["#ffffff", "Nubi d’acqua sopraffusa"],
+      ["#71ff28", "Neve e ghiaccio al suolo"],
+    ].map(([color, text]) => <div key={text} className="flex items-center gap-1"><span className="h-3 w-3 shrink-0 rounded" style={{ backgroundColor: color }} />{text}</div>)}</div><p>Colori indicativi · prodotto diurno.</p><a href="https://user.eumetsat.int/s3/eup-strapi-media/QG_Cloud_Type_RGB_ab06957dd1.pdf" target="_blank" rel="noreferrer">Guida EUMETSAT / EUMeTrain</a></details>;
+  }, [satProduct]);
+  const satelliteNote = useMemo(() => timelineSat
+    ? `${timelineSat.attribution} · Mediterraneo · passo ${timelineSat.step_minutes} min.${timelineSat.daytime_only ? " Prodotto diurno: di notte l'immagine è scura." : ""}`
+    : "", [timelineSat?.attribution, timelineSat?.step_minutes, timelineSat?.daytime_only]);
+  const satelliteStatus = satProduct && (satQ.isError || frameFailed) ? "Fonte satellitare temporaneamente non disponibile" : undefined;
   const timeline = marineOn ? marine && marineUrl ? (
     <TimelinePlayer
       title={`${marine.model === "ww3" ? "WW3 MEDITA" : `SHYFEM · ${marine.forcing === "ICON" ? "ICON-2I" : marine.forcing}`} · ${MARINE_LABELS[marineParam].short} (${MARINE_LABELS[marineParam].unit})`}
@@ -606,24 +598,17 @@ export default function Home() {
       loading={!frameReady} displayedLabel={displayedModelLabel} legend={<AromeLegend meta={aromeMeta} isPrecip={aromeParam === AROME_PRECIP_KEY} hourlyPrecipStops={arome.hourly_precip_stops} />}
       note={windQ.data && windOn && !mode3d ? `Flussi 10 m animati in base alle raffiche previste.${frameFailed ? " Frame non disponibile." : ""}` : frameFailed ? "Frame non disponibile." : undefined}
     />
-  ) : sat ? (
+  ) : satProduct && timelineSat ? (
     <TimelinePlayer
-      title={`${sat.label} · osservato`}
-      labels={satFrames.map((t) => fmtTime(t))}
+      title={`${timelineSat.label} · osservato`}
+      labels={satelliteLabels}
       index={sIdx} setIndex={selectSatellite} playing={playing} setPlaying={setPlaying} speed={speed} setSpeed={setSpeed}
-      loading={!frameReady}
-      displayedLabel={shownSat ? `${fmtTime(shownSat.time)}${shownSat.label === sat.label ? "" : ` · ${shownSat.label}`}` : null}
-      legend={satProduct === "sandwich" ? undefined : satProduct === "rdt" ? <div className="text-[10px] text-slate-200"><span className="mr-1 inline-block h-3 w-3 border-2 border-red-500" />Contorni delle celle convettive identificate dal satellite · RDT (NWC SAF)</div> : satProduct === "cloudtype" ? <details className="text-[10px] text-slate-200"><summary className="cursor-pointer">Legenda Cloud Type RGB · italiano</summary><div className="grid grid-cols-2 gap-1 py-2">{[
-        ["#df2929", "Cirri sottili; rosso più scuro sul mare"],
-        ["#ffee35", "Nubi spesse di ghiaccio; ghiaccio alla sommità"],
-        ["#6752b3", "Terra emersa (blu/viola)"],
-        ["#a4ecf2", "Nubi d’acqua basse e medie"],
-        ["#41964b", "Nubi a fase mista basse e medie"],
-        ["#ed58c1", "Nubi d’acqua alte e sottili; aranciate con ghiaccio"],
-        ["#ffffff", "Nubi d’acqua sopraffusa"],
-        ["#71ff28", "Neve e ghiaccio al suolo"],
-      ].map(([color, text]) => <div key={text} className="flex items-center gap-1"><span className="h-3 w-3 shrink-0 rounded" style={{backgroundColor: color}} />{text}</div>)}</div><p>Colori indicativi · prodotto diurno.</p><a href="https://user.eumetsat.int/s3/eup-strapi-media/QG_Cloud_Type_RGB_ab06957dd1.pdf" target="_blank" rel="noreferrer">Guida EUMETSAT / EUMeTrain</a></details> : undefined}
-      note={`${sat.attribution} · Mediterraneo · passo ${sat.step_minutes} min.${sat.daytime_only ? " Prodotto diurno: di notte l'immagine è scura." : ""}${satQ.isError ? " Catalogo temporaneamente indisponibile, archivio precedente in uso." : ""}${!frameReady ? (shownSat ? " Aggiornamento EUMETSAT in corso · resta visibile l’ultimo frame." : " Caricamento del frame EUMETSAT in corso…") : ""}${frameFailed ? " Fotogramma non disponibile. Resta l’ultima immagine caricata, se presente." : ""}`}
+      loading={false}
+      stable
+      status={satelliteStatus}
+      displayedLabel={shownSat ? `${fmtTime(shownSat.time)}${shownSat.label === timelineSat.label ? "" : ` · ${shownSat.label}`}` : null}
+      legend={satelliteLegend}
+      note={satelliteNote}
     />
   ) : satProduct && (satQ.isError || satQ.isLoading) ? (
     <div className="pointer-events-auto rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-xs text-slate-300" data-testid="satellite-status">

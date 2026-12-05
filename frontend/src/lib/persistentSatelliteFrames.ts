@@ -7,12 +7,11 @@ export interface PersistentSatelliteFrames {
 
 const DB_NAME = "sardegna-meteolive-satellite";
 const STORE_NAME = "frames";
-const DB_VERSION = 1;
+const META_STORE = "meta";
+const DB_VERSION = 2;
 const MAX_BYTES = 200 * 1024 * 1024;
 const MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
-/** Local, bounded second-level cache. URLs contain the product, geographic
- * extent, dimensions and acquisition time, so each immutable frame has a key. */
 export function createPersistentSatelliteFrames(
   indexedDb: IDBFactory | undefined = globalThis.indexedDB,
   now: () => number = Date.now,
@@ -23,37 +22,62 @@ export function createPersistentSatelliteFrames(
     if (!opening) opening = new Promise<IDBDatabase | null>((resolve) => {
       try {
         const request = indexedDb.open(DB_NAME, DB_VERSION);
-        request.onupgradeneeded = () => {
+        request.onupgradeneeded = (event) => {
           const db = request.result;
-          if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME, { keyPath: "key" });
+          const frames = db.objectStoreNames.contains(STORE_NAME)
+            ? request.transaction!.objectStore(STORE_NAME)
+            : db.createObjectStore(STORE_NAME, { keyPath: "key" });
+          if (!frames.indexNames.contains("storedAt")) frames.createIndex("storedAt", "storedAt");
+          if (!frames.indexNames.contains("accessedAt")) frames.createIndex("accessedAt", "accessedAt");
+          const meta = db.objectStoreNames.contains(META_STORE)
+            ? request.transaction!.objectStore(META_STORE)
+            : db.createObjectStore(META_STORE);
+          if ((event as IDBVersionChangeEvent).oldVersion < 2) {
+            let bytes = 0;
+            const cursor = frames.openCursor();
+            cursor.onsuccess = () => {
+              const item = cursor.result;
+              if (item) { bytes += (item.value as CachedFrame).bytes || 0; item.continue(); }
+              else meta.put(bytes, "bytes");
+            };
+          }
         };
-        request.onsuccess = () => resolve(request.result);
+        request.onsuccess = () => {
+          request.result.onversionchange = () => request.result.close();
+          resolve(request.result);
+        };
         request.onerror = () => resolve(null);
         request.onblocked = () => resolve(null);
       } catch { resolve(null); }
     });
     return opening;
   };
+
   return {
     async get(key) {
       const db = await database();
       if (!db) return null;
       try {
-        const tx = db.transaction(STORE_NAME, "readwrite"), store = tx.objectStore(STORE_NAME);
-        const request = store.get(key);
+        const tx = db.transaction([STORE_NAME, META_STORE], "readwrite");
+        const frames = tx.objectStore(STORE_NAME), meta = tx.objectStore(META_STORE);
+        const request = frames.get(key);
         return await new Promise<Blob | null>((resolve) => {
           let result: Blob | null = null;
-          tx.oncomplete = () => resolve(result);
-          tx.onerror = tx.onabort = () => resolve(null);
           request.onsuccess = () => {
             const frame = request.result as CachedFrame | undefined;
             if (!frame) return;
-            if (now() - frame.storedAt > MAX_AGE_MS) store.delete(key);
-            else {
-              store.put({ ...frame, accessedAt: now() });
+            if (now() - frame.storedAt > MAX_AGE_MS) {
+              frames.delete(key);
+              const total = meta.get("bytes");
+              total.onsuccess = () => meta.put(Math.max(0, Number(total.result ?? 0) - frame.bytes), "bytes");
+            } else {
+              frame.accessedAt = now();
+              frames.put(frame);
               result = frame.blob;
             }
           };
+          tx.oncomplete = () => resolve(result);
+          tx.onerror = tx.onabort = () => resolve(null);
         });
       } catch { return null; }
     },
@@ -61,25 +85,49 @@ export function createPersistentSatelliteFrames(
       const db = await database();
       if (!db || blob.size > MAX_BYTES) return;
       try {
-        const tx = db.transaction(STORE_NAME, "readwrite"), store = tx.objectStore(STORE_NAME);
+        const tx = db.transaction([STORE_NAME, META_STORE], "readwrite");
+        const frames = tx.objectStore(STORE_NAME), meta = tx.objectStore(META_STORE);
+        const oldRequest = frames.get(key), bytesRequest = meta.get("bytes");
         await new Promise<void>((resolve) => {
+          let old: CachedFrame | undefined;
+          let total = 0, ready = 0, started = false;
+          const current = now();
+          const begin = () => {
+            if (++ready !== 2 || started) return;
+            started = true;
+            total = Math.max(0, Number(bytesRequest.result ?? 0) - (old?.bytes ?? 0));
+            if (old) frames.delete(key);
+            const expired = frames.index("storedAt").openCursor(IDBKeyRange.upperBound(current - MAX_AGE_MS));
+            expired.onsuccess = () => {
+              const cursor = expired.result;
+              if (cursor) {
+                const frame = cursor.value as CachedFrame;
+                if (frame.key !== key) { total = Math.max(0, total - frame.bytes); cursor.delete(); }
+                cursor.continue();
+                return;
+              }
+              if (total + blob.size <= MAX_BYTES) { save(); return; }
+              const oldest = frames.index("accessedAt").openCursor();
+              oldest.onsuccess = () => {
+                const item = oldest.result;
+                if (item && total + blob.size > MAX_BYTES) {
+                  const frame = item.value as CachedFrame;
+                  if (frame.key !== key) { total = Math.max(0, total - frame.bytes); item.delete(); }
+                  item.continue();
+                  return;
+                }
+                save();
+              };
+            };
+          };
+          const save = () => {
+            frames.put({ key, blob, bytes: blob.size, storedAt: current, accessedAt: current } satisfies CachedFrame);
+            meta.put(total + blob.size, "bytes");
+          };
+          oldRequest.onsuccess = () => { old = oldRequest.result as CachedFrame | undefined; begin(); };
+          bytesRequest.onsuccess = begin;
           tx.oncomplete = () => resolve();
           tx.onerror = tx.onabort = () => resolve();
-          const request = store.getAll();
-          request.onsuccess = () => {
-            const frames = request.result as CachedFrame[];
-            const current = now();
-            const retained = frames.filter((frame) => frame.key !== key && current - frame.storedAt <= MAX_AGE_MS);
-            let bytes = retained.reduce((sum, frame) => sum + frame.bytes, 0) + blob.size;
-            retained.sort((a, b) => a.accessedAt - b.accessedAt);
-            for (const frame of retained) {
-              if (bytes <= MAX_BYTES) break;
-              store.delete(frame.key);
-              bytes -= frame.bytes;
-            }
-            for (const frame of frames) if (current - frame.storedAt > MAX_AGE_MS) store.delete(frame.key);
-            store.put({ key, blob, bytes: blob.size, storedAt: current, accessedAt: current } satisfies CachedFrame);
-          };
         });
       } catch { /* quota limits or private browsing: memory cache remains usable */ }
     },
