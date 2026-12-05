@@ -352,6 +352,22 @@ export function satelliteNeighbors(index: number, length: number, direction: num
   return [...new Set(neighbors)];
 }
 
+
+/** Order every archive frame from the selected time outward, so a scrub can
+ * jump freely while the rest of the three-hour sequence fills in behind it. */
+export function satellitePrefetchSequence(index: number, length: number): number[] {
+  if (length < 2) return [];
+  const start = ((index % length) + length) % length;
+  const ordered: number[] = [];
+  for (let distance = 1; distance < length; distance++) {
+    const forward = (start + distance) % length;
+    if (!ordered.includes(forward)) ordered.push(forward);
+    const backward = (start - distance + length) % length;
+    if (!ordered.includes(backward)) ordered.push(backward);
+  }
+  return ordered;
+}
+
 export function satellitePrefetchBudget(options: {
   deviceMemoryGb?: number;
   smallViewport?: boolean;
