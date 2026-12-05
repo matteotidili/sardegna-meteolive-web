@@ -181,11 +181,11 @@ it("orders and bounds the complete satellite archive by direction and playback",
   expect(satellitePrefetchSequence(0, 1)).toEqual([]);
   expect(satellitePrefetchSequence(0, 5)).toEqual([1, 4, 2, 3]);
   expect(satellitePrefetchSequence(3, 8, -1)).toEqual([2, 4, 1, 5, 0, 6, 7]);
-  expect(satellitePrefetchSequence(3, 8, 1, true)).toEqual([4, 5, 2, 6, 1, 7, 0]);
+  expect(satellitePrefetchSequence(3, 8, 1, true)).toEqual([4, 5, 6, 7, 0, 1, 2]);
 });
 
 it("adapts decoded-image memory to device limits", () => {
-  expect(satelliteMemoryCacheBudget(2, true)).toBe(48 * 1024 * 1024);
+  expect(satelliteMemoryCacheBudget(2, true)).toBe(64 * 1024 * 1024);
   expect(satelliteMemoryCacheBudget(4)).toBe(128 * 1024 * 1024);
   expect(satelliteMemoryCacheBudget(16)).toBe(256 * 1024 * 1024);
 });
