@@ -338,7 +338,17 @@ export function createSatelliteCache({ maxBytes = 256 * 1024 * 1024, maxImages =
   };
 }
 
-export const satelliteCache = createSatelliteCache();
+export function satelliteMemoryCacheBudget(deviceMemoryGb?: number, smallViewport = false): number {
+  const reported = Number.isFinite(deviceMemoryGb) && deviceMemoryGb! > 0 ? deviceMemoryGb! : 4;
+  const budget = Math.min(256, Math.max(48, reported * 32)) * 1024 * 1024;
+  return smallViewport ? Math.min(budget, 96 * 1024 * 1024) : budget;
+}
+
+const satelliteNavigator = typeof navigator === "undefined" ? undefined : navigator as Navigator & { deviceMemory?: number };
+const satelliteSmallViewport = typeof window !== "undefined" && window.matchMedia("(max-width: 700px)").matches;
+export const satelliteCache = createSatelliteCache({
+  maxBytes: satelliteMemoryCacheBudget(satelliteNavigator?.deviceMemory, satelliteSmallViewport),
+});
 export const waitForSatelliteImage = satelliteCache.display;
 
 /** Prioritize the direction of travel and keep one nearby frame on the other side. */
@@ -353,19 +363,109 @@ export function satelliteNeighbors(index: number, length: number, direction: num
 }
 
 
-/** Order every archive frame from the selected time outward, so a scrub can
- * jump freely while the rest of the three-hour sequence fills in behind it. */
-export function satellitePrefetchSequence(index: number, length: number): number[] {
+/** Order background frames by travel direction and distance from the selection. */
+export function satellitePrefetchSequence(index: number, length: number, direction = 1, playing = false): number[] {
   if (length < 2) return [];
   const start = ((index % length) + length) % length;
+  const step = direction < 0 ? -1 : 1;
   const ordered: number[] = [];
+  const seen = new Set<number>([start]);
   for (let distance = 1; distance < length; distance++) {
-    const forward = (start + distance) % length;
-    if (!ordered.includes(forward)) ordered.push(forward);
-    const backward = (start - distance + length) % length;
-    if (!ordered.includes(backward)) ordered.push(backward);
+    const first = (start + step * distance + length * length) % length;
+    const second = (start - step * distance + length * length) % length;
+    if (!seen.has(first)) { ordered.push(first); seen.add(first); }
+    // During playback, prepare the next two scans in sequence before looking backward.
+    if (!(playing && distance <= 2) && !seen.has(second)) { ordered.push(second); seen.add(second); }
+  }
+  for (let distance = 1; distance < length; distance++) {
+    const other = (start - step * distance + length * length) % length;
+    if (!seen.has(other)) { ordered.push(other); seen.add(other); }
   }
   return ordered;
+}
+
+export type SatellitePrefetchPlan = {
+  scope: string;
+  urls: string[];
+  index: number;
+  direction: number;
+  playing: boolean;
+  concurrency: number;
+};
+
+type SatellitePrefetchJob = {
+  url: string;
+  priority: number;
+  order: number;
+  controller: AbortController;
+};
+
+export function createSatellitePrefetchScheduler(options: {
+  prefetch?: (url: string, signal: AbortSignal) => Promise<unknown>;
+  isPrepared?: (url: string) => boolean;
+} = {}) {
+  const prefetch = options.prefetch ?? satelliteCache.prefetch.bind(satelliteCache);
+  const isPrepared = options.isPrepared ?? satelliteCache.isPrepared.bind(satelliteCache);
+  const jobs = new Map<string, SatellitePrefetchJob>();
+  const active = new Set<SatellitePrefetchJob>();
+  let scope = "";
+  let limit = 0;
+  let order = 0;
+
+  const cancel = (job: SatellitePrefetchJob) => {
+    job.controller.abort();
+    if (jobs.get(job.url) === job) jobs.delete(job.url);
+  };
+  const cancelAll = () => {
+    for (const job of jobs.values()) cancel(job);
+    jobs.clear();
+    scope = "";
+  };
+  const drain = () => {
+    while (active.size < limit) {
+      const next = [...jobs.values()]
+        .filter((job) => !active.has(job))
+        .sort((a, b) => a.priority - b.priority || a.order - b.order)[0];
+      if (!next) return;
+      active.add(next);
+      void prefetch(next.url, next.controller.signal).catch(() => {}).finally(() => {
+        active.delete(next);
+        if (jobs.get(next.url) === next) jobs.delete(next.url);
+        drain();
+      });
+    }
+  };
+
+  return {
+    update(plan: SatellitePrefetchPlan) {
+      const nextScope = plan.scope;
+      if (scope !== nextScope) cancelAll();
+      scope = nextScope;
+      limit = Math.max(0, Math.floor(plan.concurrency));
+      if (!scope || !limit) {
+        cancelAll();
+        limit = 0;
+        return;
+      }
+      const urls = [...new Set(plan.urls.filter(Boolean))];
+      const wanted = new Set(urls);
+      for (const job of jobs.values()) if (!wanted.has(job.url)) cancel(job);
+
+      const ranked = satellitePrefetchSequence(plan.index, urls.length, plan.direction, plan.playing)
+        .map((frameIndex) => urls[frameIndex]);
+      const priority = new Map(ranked.map((url, rank) => [url, rank]));
+      urls.forEach((url, frameIndex) => {
+        if (frameIndex === plan.index || isPrepared(url)) return;
+        const rank = priority.get(url) ?? urls.length;
+        const existing = jobs.get(url);
+        if (existing) { existing.priority = rank; return; }
+        jobs.set(url, { url, priority: rank, order: order++, controller: new AbortController() });
+      });
+      drain();
+    },
+    cancel: cancelAll,
+    snapshot: () => ({ queued: [...jobs.values()].filter((job) => !active.has(job)).length, active: active.size, scope, concurrency: limit }),
+  };
 }
 
 export function satellitePrefetchBudget(options: {
