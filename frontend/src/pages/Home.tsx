@@ -425,7 +425,7 @@ export default function Home() {
     const marineNext = marineUrl ? (mIdx + 1) % marineFrames.length : -1;
     const aromeNext = aromeUrl ? (lIdx + 1) % aromeFrames.length : -1;
     const nextUrl = marineUrl ? marineUrlAt(marineNext) : aromeUrl ? aromeUrlAt(aromeNext) : null;
-    const satellitePlayback = !marineUrl && !aromeUrl && satFrames.length > 1;
+    const satellitePlayback = !marineUrl && !aromeUrl && !radarLayer && satFrames.length > 1;
     const prepare = async () => {
       try {
         if (marineUrl && nextUrl) await preloadOverlayImage(nextUrl, controller.signal);
