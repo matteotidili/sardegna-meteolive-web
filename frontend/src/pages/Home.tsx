@@ -1,6 +1,6 @@
 import { WEBCAMS } from "@/lib/webcams";
 import { useSatelliteStack } from "@/hooks/useSatelliteStack";
-import { satelliteCache, satelliteNeighbors, satellitePrefetchBudget, satelliteStackUrl, satelliteSandwichUrl, sandwichDaylight } from "@/lib/satelliteImages";
+import { satelliteCache, satelliteNeighbors, satellitePrefetchBudget, satellitePrefetchSequence, satelliteStackUrl, satelliteSandwichUrl, sandwichDaylight } from "@/lib/satelliteImages";
 import { preloadOverlayImage } from "@/lib/overlayImage";
 import { prefetchDpcFrame } from "@/lib/dpcRadar";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -479,6 +479,28 @@ export default function Home() {
       });
     }
   }, [satProduct, satUrls, satDetailUrls, sIdx, satSelection?.direction, playing]);
+  // Fill the complete three-hour archive into the bounded memory/IndexedDB
+  // caches in the background. Keep this queue alive while the slider moves;
+  // the WMS request is made once per immutable frame/viewport, then reused.
+  useEffect(() => {
+    if (!satProduct) return;
+    const frames = satDetailUrls.length ? satDetailUrls : satUrls;
+    const controller = new AbortController();
+    const ordered = satellitePrefetchSequence(sIdx, frames.length);
+    void (async () => {
+      for (const index of ordered) {
+        if (controller.signal.aborted) return;
+        const url = frames[index];
+        if (!url) continue;
+        try { await satelliteCache.prefetch(url, controller.signal); }
+        catch { if (controller.signal.aborted) return; }
+      }
+    })();
+    return () => controller.abort();
+    // Start once per product/viewport archive; do not restart on slider movement.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [satProduct, satUrls, satDetailUrls]);
+
   useEffect(() => {
     const pending = prefetching.current;
     return () => { for (const controller of pending.values()) controller.abort(); pending.clear(); };
