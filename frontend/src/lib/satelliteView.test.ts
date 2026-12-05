@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MEDITERRANEAN_BOUNDS, mercBbox } from "./mapControls";
-import { regionalSatelliteUrl, satelliteDetailBounds, satelliteRegionBounds, satelliteViewportBounds, satelliteMinZoom } from "./satelliteView";
+import { regionalSatelliteUrl, satelliteArchiveUrl, satelliteDetailBounds, satelliteRegionBounds, satelliteViewportBounds, satelliteMinZoom } from "./satelliteView";
 
 describe("Mediterranean satellite archive", () => {
   it("keeps wide and portrait viewports within coverage at the minimum zoom", () => {
@@ -36,6 +36,24 @@ describe("Mediterranean satellite archive", () => {
     // Product identity no longer suppresses detail requests; this is the same
     // path used by vis06 (MTG VIS HRFI) and all other raster satellite layers.
     expect(satelliteDetailBounds(domain, bbox, 4)).toBeNull();
+  });
+
+
+  it("uses fixed high-resolution Sardinia bounds only when the viewport fits the archive", () => {
+    const domain: [number, number][] = [[-80, -80], [80, 80]];
+    expect(satelliteDetailBounds(domain, [41, 10.5, 39, 8], 8)).toEqual([[37.8, 6.8], [42.4, 11.3]]);
+    expect(satelliteDetailBounds(domain, [44, 13, 36, 5], 8)).not.toEqual([[37.8, 6.8], [42.4, 11.3]]);
+  });
+
+  it("maps only exact native WMS frames to the archive and keeps a direct WMS fallback", () => {
+    const bounds: [number, number][] = [[37.8, 6.8], [42.4, 11.3]];
+    const direct = "https://view.eumetsat.int/geoserver/mtg_fd/ir105_hrfi/ows?time=2026-12-05T16%3A20%3A00Z";
+    const archived = satelliteArchiveUrl("mtg_fd:ir105_hrfi", "mtg_fd_ir105_hrfi_style_02", bounds, "2026-12-05T16:20:00Z", direct);
+    const url = new URL(archived!);
+    expect(url.pathname).toBe("/satellite-frame/ir105-sandwich/sardegna/20261205T1620Z.jpg");
+    expect(url.searchParams.get("fallback")).toBe(direct);
+    expect(satelliteArchiveUrl("mtg_fd:rgb_cloudphase", "", bounds, "2026-12-05T16:20:00Z", direct)).toBeNull();
+    expect(satelliteArchiveUrl("mtg_fd:ir105_hrfi", "", [[37, 6], [43, 12]], "2026-12-05T16:20:00Z", direct)).toBeNull();
   });
 
   it("keeps maximum WMS dimensions across desktop and mobile", () => {
