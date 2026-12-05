@@ -1,5 +1,39 @@
 import { MEDITERRANEAN_BOUNDS, satelliteUrl } from "./mapControls";
 
+export const SATELLITE_ARCHIVE_WORKER = "https://sardegna-meteolive-arome.matteotidili.workers.dev";
+export const SATELLITE_ARCHIVE_BOUNDS = {
+  overview: [[29.5, -8], [48.2, 37.5]] as [[number, number], [number, number]],
+  sardegna: [[37.8, 6.8], [42.4, 11.3]] as [[number, number], [number, number]],
+};
+
+export function satelliteArchiveRegion(bounds: [number, number][]): "overview" | "sardegna" | null {
+  const close = (actual: number, expected: number) => Math.abs(actual - expected) < 0.001;
+  const regions: Array<["overview" | "sardegna", [[number, number], [number, number]]]> = [
+    ["overview", SATELLITE_ARCHIVE_BOUNDS.overview], ["sardegna", SATELLITE_ARCHIVE_BOUNDS.sardegna],
+  ];
+  for (const [region, expected] of regions) {
+    if (close(bounds[0][0], expected[0][0]) && close(bounds[0][1], expected[0][1])
+      && close(bounds[1][0], expected[1][0]) && close(bounds[1][1], expected[1][1])) return region;
+  }
+  return null;
+}
+
+export function satelliteArchiveUrl(
+  layer: string, style: string, bounds: [number, number][], time: string, fallbackUrl: string,
+): string | null {
+  const region = satelliteArchiveRegion(bounds);
+  const name = layer.split(":").at(-1);
+  const product = name === "ir105_hrfi"
+    ? style === "mtg_fd_ir105_hrfi_style_02" ? "ir105-sandwich" : "ir105"
+    : name === "vis06_hrfi" && !style ? "vis06" : null;
+  const date = new Date(time);
+  if (!region || !product || Number.isNaN(date.getTime())) return null;
+  const stamp = date.toISOString().slice(0, 16).replace(/[-:]/g, "") + "Z";
+  const url = new URL(`/satellite-frame/${product}/${region}/${stamp}.jpg`, SATELLITE_ARCHIVE_WORKER);
+  url.searchParams.set("fallback", fallbackUrl);
+  return url.toString();
+}
+
 /** Clamp product coverage to the usable Mediterranean display domain. */
 export function satelliteRegionBounds(domain: [number, number][]): [number, number][] | null {
   const [[s, w], [n, e]] = MEDITERRANEAN_BOUNDS;
@@ -33,6 +67,12 @@ export function satelliteDetailBounds(
   zoom: number,
 ): [number, number][] | null {
   if (zoom < 5.5 || !bbox) return null;
+  const [viewNorth, viewEast, viewSouth, viewWest] = bbox;
+  const viewLat = (viewNorth + viewSouth) / 2, viewLon = (viewEast + viewWest) / 2;
+  if (viewNorth - viewSouth <= 4.5 && viewEast - viewWest <= 4.5
+    && viewLat >= 38.2 && viewLat <= 42.0 && viewLon >= 7.2 && viewLon <= 10.9) {
+    return SATELLITE_ARCHIVE_BOUNDS.sardegna;
+  }
   const full = satelliteRegionBounds(domain);
   const crop = satelliteViewportBounds(domain, bbox);
   if (!full || !crop || satelliteBoundsArea(crop) >= satelliteBoundsArea(full) * 0.58) return null;

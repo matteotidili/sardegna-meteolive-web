@@ -5,7 +5,9 @@ export { blendSandwich } from "./satelliteBlend";
 
 // The key is the complete original GetMap URL, including product, time,
 // projection, bounds, format and dimensions. A stack has its own opacity key.
-export const isSatelliteImage = (url: string) => url.startsWith("https://view.eumetsat.int/") || (url.startsWith("satellite-stack:") || url.startsWith("satellite-sandwich:"));
+export const isSatelliteImage = (url: string) => url.startsWith("https://view.eumetsat.int/")
+  || url.startsWith("https://sardegna-meteolive-arome.matteotidili.workers.dev/satellite-frame/")
+  || url.startsWith("satellite-stack:") || url.startsWith("satellite-sandwich:");
 type Layer = { url: string; opacity: number };
 type Priority = "display" | "prefetch";
 type Raster = { image: HTMLImageElement; url: string; bytes: number; objectUrl?: boolean };
@@ -74,10 +76,26 @@ async function fromBlob(blob: Blob, signal: AbortSignal): Promise<Raster> {
 }
 
 async function fetchSatelliteBlob(url: string, signal: AbortSignal) {
-  const response = await fetch(url, { mode: "cors", credentials: "omit", cache: "force-cache", signal });
-  if (!response.ok) throw new Error(`EUMETSAT ha restituito HTTP ${response.status}`);
+  let response: Response;
+  const archive = url.startsWith("https://sardegna-meteolive-arome.matteotidili.workers.dev/satellite-frame/");
+  let fallback: string | null = null;
+  if (archive) {
+    try {
+      const parsed = new URL(url);
+      const candidate = parsed.searchParams.get("fallback");
+      if (candidate && new URL(candidate).origin === "https://view.eumetsat.int") fallback = candidate;
+    } catch { /* Invalid archive fallback is ignored. */ }
+  }
+  try {
+    response = await fetch(url, { mode: "cors", credentials: "omit", cache: "force-cache", signal });
+    if (!response.ok) throw new Error(`Archivio satellitare HTTP ${response.status}`);
+  } catch (error) {
+    if (!fallback || signal.aborted) throw error;
+    response = await fetch(fallback, { mode: "cors", credentials: "omit", cache: "force-cache", signal });
+    if (!response.ok) throw new Error(`EUMETSAT ha restituito HTTP ${response.status}`);
+  }
   const blob = await response.blob();
-  if (!blob.size || (blob.type && !blob.type.startsWith("image/"))) throw new Error("La risposta EUMETSAT non contiene un'immagine valida");
+  if (!blob.size || (blob.type && !blob.type.startsWith("image/"))) throw new Error("La risposta satellitare non contiene un'immagine valida");
   return blob;
 }
 

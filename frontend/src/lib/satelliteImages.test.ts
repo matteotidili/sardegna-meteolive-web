@@ -215,3 +215,20 @@ it("shares in-flight prefetch jobs, reprioritizes them, and respects concurrency
   scheduler.cancel();
   await vi.waitFor(() => expect(scheduler.snapshot()).toMatchObject({ queued: 0, active: 0, scope: "" }));
 });
+
+
+it("recognizes the Cloudflare satellite archive and falls back to EUMETView", async () => {
+  mockImages();
+  const fallback = imageUrl(44);
+  const archive = `https://sardegna-meteolive-arome.matteotidili.workers.dev/satellite-frame/ir105/overview/20261205T1620Z.jpg?fallback=${encodeURIComponent(fallback)}`;
+  expect(isSatelliteImage(archive)).toBe(true);
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce({ ok: false, status: 503 } as Response)
+    .mockResolvedValueOnce({ ok: true, status: 200, blob: async () => new Blob(["frame"], { type: "image/jpeg" }) } as Response);
+  vi.stubGlobal("fetch", fetchMock);
+  const cache = createSatelliteCache();
+  await cache.prepare(archive, new AbortController().signal);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fetchMock.mock.calls[0][0]).toBe(archive);
+  expect(fetchMock.mock.calls[1][0]).toBe(fallback);
+});
