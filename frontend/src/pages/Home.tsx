@@ -220,6 +220,7 @@ export default function Home() {
   }, [aromeUrl]);
   const sat = satProduct ? satQ.data : undefined;
   const [retainedSat, setRetainedSat] = useState<typeof sat>(undefined);
+  const [satellitePlaybackError, setSatellitePlaybackError] = useState(false);
   useEffect(() => { if (sat) setRetainedSat(sat); }, [sat]);
   const timelineSat = sat ?? retainedSat;
   const satFrames = sat?.frames ?? timelineSat?.frames ?? EMPTY_SATELLITE_FRAMES;
@@ -330,6 +331,7 @@ export default function Home() {
     if (radarLayer && key === radarFrameKey(radarLayer)) setShownRadar({ renderer, ...radarLayer });
     if (satCandidate && key === `overlay:${satCandidate.url}`) {
       setShownSatellite({ renderer, overlay: satCandidate, time: satFrames[sIdx], label: sat!.label });
+      setSatellitePlaybackError(false);
     }
     if (modelGroup && overlay && key === `overlay:${overlay.url}`) {
       setShownModel({ renderer, group: modelGroup, label: marineGroup ? marineLabels[mIdx] : aromeLabels[lIdx] });
@@ -394,7 +396,7 @@ export default function Home() {
   useEffect(() => { if (!modelGroup) setShownModel(null); }, [modelGroup]);
   useEffect(() => { if (!radarProduct) setShownRadar(null); }, [radarProduct]);
   useEffect(() => {
-    if (!satProduct) { setSatSelection(null); setShownSatellite(null); }
+    if (!satProduct) { setSatSelection(null); setShownSatellite(null); setSatellitePlaybackError(false); }
   }, [satProduct]);
   // SRI is no longer offered as a display layer. Clear a saved selection from
   // older sessions so it cannot remain active invisibly in the background.
@@ -423,26 +425,38 @@ export default function Home() {
     const marineNext = marineUrl ? (mIdx + 1) % marineFrames.length : -1;
     const aromeNext = aromeUrl ? (lIdx + 1) % aromeFrames.length : -1;
     const nextUrl = marineUrl ? marineUrlAt(marineNext) : aromeUrl ? aromeUrlAt(aromeNext) : null;
+    const satellitePlayback = !marineUrl && !aromeUrl && satFrames.length > 1;
     const prepare = async () => {
-      if (marineUrl && nextUrl) await preloadOverlayImage(nextUrl, controller.signal);
-      else if (aromeUrl && nextUrl && arome) {
-        const projected = await mercatorImage(nextUrl, arome.bounds[0][0], arome.bounds[1][0]);
-        if (projected) await preloadOverlayImage(projected, controller.signal);
-      } else if (satFrames.length > 1) {
-        const frames = satDetailUrls.length ? satDetailUrls : satUrls;
-        const url = frames[(sIdx + 1) % frames.length];
-        if (url) await satelliteCache.prepare(url, controller.signal);
-      }
-      if (cancelled) return;
-      timer = window.setTimeout(() => {
+      try {
+        if (marineUrl && nextUrl) await preloadOverlayImage(nextUrl, controller.signal);
+        else if (aromeUrl && nextUrl && arome) {
+          const projected = await mercatorImage(nextUrl, arome.bounds[0][0], arome.bounds[1][0]);
+          if (projected) await preloadOverlayImage(projected, controller.signal);
+        } else if (satellitePlayback) {
+          const frames = satDetailUrls.length ? satDetailUrls : satUrls;
+          const url = frames[(sIdx + 1) % frames.length];
+          if (url) await satelliteCache.prepare(url, controller.signal);
+        }
         if (cancelled) return;
-        if (marineUrl) setMarineIdx(marineNext);
-        else if (radarLayer) setRadarIdx((rIdx + 1) % radarFrames.length);
-        else if (aromeUrl) setLeadIdx(aromeNext);
-        else if (satFrames.length) selectSatellite((sIdx + 1) % satFrames.length, 1);
-      }, Math.max(0, BASE_DELAY / speed));
+        timer = window.setTimeout(() => {
+          if (cancelled) return;
+          if (marineUrl) setMarineIdx(marineNext);
+          else if (radarLayer) setRadarIdx((rIdx + 1) % radarFrames.length);
+          else if (aromeUrl) setLeadIdx(aromeNext);
+          else if (satellitePlayback) selectSatellite((sIdx + 1) % satFrames.length, 1);
+        }, Math.max(0, BASE_DELAY / speed));
+      } catch {
+        if (cancelled || controller.signal.aborted || !satellitePlayback) return;
+        // Keep the last valid image on screen, report the temporary source error
+        // in the fixed status slot, then skip this unavailable frame once.
+        setSatellitePlaybackError(true);
+        timer = window.setTimeout(() => {
+          if (cancelled) return;
+          selectSatellite((sIdx + 1) % satFrames.length, 1);
+        }, Math.max(BASE_DELAY, BASE_DELAY / speed));
+      }
     };
-    void prepare().catch(() => {});
+    void prepare();
     return () => { cancelled = true; controller.abort(); if (timer !== undefined) window.clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, frameReady, speed, rIdx, lIdx, sIdx, mIdx, currentKey, satUrls, satDetailUrls]);
@@ -563,7 +577,7 @@ export default function Home() {
   const satelliteNote = useMemo(() => timelineSat
     ? `${timelineSat.attribution} · Mediterraneo · passo ${timelineSat.step_minutes} min.${timelineSat.daytime_only ? " Prodotto diurno: di notte l'immagine è scura." : ""}`
     : "", [timelineSat?.attribution, timelineSat?.step_minutes, timelineSat?.daytime_only]);
-  const satelliteStatus = satProduct && (satQ.isError || frameFailed) ? "Fonte satellitare temporaneamente non disponibile" : undefined;
+  const satelliteStatus = satProduct && (satQ.isError || frameFailed || satellitePlaybackError) ? "Fonte satellitare temporaneamente non disponibile" : undefined;
   const timeline = marineOn ? marine && marineUrl ? (
     <TimelinePlayer
       title={`${marine.model === "ww3" ? "WW3 MEDITA" : `SHYFEM · ${marine.forcing === "ICON" ? "ICON-2I" : marine.forcing}`} · ${MARINE_LABELS[marineParam].short} (${MARINE_LABELS[marineParam].unit})`}
