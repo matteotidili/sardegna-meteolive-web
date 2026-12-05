@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { createSatelliteCache, satelliteNeighbors, satellitePrefetchBudget, satelliteStackUrl, satelliteSandwichUrl, sandwichDay, sandwichDaylight, blendSandwich, isSatelliteImage } from "./satelliteImages";
+import { createSatelliteCache, satelliteNeighbors, satellitePrefetchBudget, satellitePrefetchSequence, satelliteStackUrl, satelliteSandwichUrl, sandwichDay, sandwichDaylight, blendSandwich, isSatelliteImage } from "./satelliteImages";
 
 const imageUrl = (frame: number) => `https://view.eumetsat.int/test?time=${frame}&width=2048&height=1050`;
 function mockImages(width = 1400, height = 1000, delayedDecodes = 0) {
@@ -174,4 +174,10 @@ it("uses the calibrated IR color where the visible raster has no data", () => {
   const thermal = new Uint8ClampedArray([240, 25, 20, 255]);
   blendSandwich(transparentVis, thermal, 1);
   expect([...transparentVis]).toEqual([...thermal]);
+});
+
+it("orders the complete satellite archive from the selected frame outwards", () => {
+  expect(satellitePrefetchSequence(3, 8)).toEqual([4, 2, 5, 1, 6, 0, 7]);
+  expect(satellitePrefetchSequence(0, 1)).toEqual([]);
+  expect(satellitePrefetchSequence(0, 5)).toEqual([1, 4, 2, 3]);
 });
