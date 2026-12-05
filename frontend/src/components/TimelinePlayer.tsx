@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { memo, useRef } from "react";
 import { Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -11,14 +11,16 @@ interface Props {
   setPlaying: (b: boolean) => void;
   speed: number;
   setSpeed: (n: number) => void;
-  loading: boolean;
+  loading?: boolean;
+  stable?: boolean;
+  status?: string;
   displayedLabel?: string | null;
   legend?: React.ReactNode;
   note?: string;
   children?: React.ReactNode;
 }
 
-export default function TimelinePlayer(p: Props) {
+function TimelinePlayer(p: Props) {
   const n = p.labels.length;
   const scrubbing = useRef(false);
   const queuedIndex = useRef<number | null>(null);
@@ -42,12 +44,14 @@ export default function TimelinePlayer(p: Props) {
     if (raf.current === null) raf.current = requestAnimationFrame(() => flushScrub());
   };
   return (
-    <div data-testid="timeline-player" className="hud-in pointer-events-auto rounded-2xl border border-slate-800 bg-slate-900/95 p-3 text-slate-100 shadow-2xl shadow-black/60 backdrop-blur-xl">
-      <div className="flex items-start gap-2">
-        <span className="min-w-0 flex-1 text-[10px] uppercase leading-relaxed tracking-[0.12em] text-sky-300" data-testid="timeline-title">{p.title}</span>
-        <span className="ml-auto shrink-0 whitespace-nowrap font-num text-xs font-medium sm:text-sm" data-testid="timeline-current-label">{p.displayedLabel === undefined ? p.labels[p.index] : p.displayedLabel ?? "—"}</span>
+    <div data-testid="timeline-player" data-stable={p.stable ? "satellite" : undefined} className={cn("pointer-events-auto rounded-2xl border border-slate-800 bg-slate-900/95 p-3 text-slate-100 shadow-2xl shadow-black/60", p.stable ? "satellite-timeline relative" : "hud-in backdrop-blur-xl")}>
+      <div className={cn("flex gap-2", p.stable ? "items-center" : "items-start")}>
+        <span className={cn("min-w-0 flex-1 text-[10px] uppercase leading-relaxed tracking-[0.12em] text-sky-300", p.stable && "truncate whitespace-nowrap")} data-testid="timeline-title">{p.title}</span>
+        <span className={cn("ml-auto shrink-0 whitespace-nowrap font-num text-xs font-medium sm:text-sm", p.stable && "satellite-timeline-time")} data-testid="timeline-current-label">{p.displayedLabel === undefined ? p.labels[p.index] : p.displayedLabel ?? "—"}</span>
       </div>
-      <div className="mt-0.5 min-h-[14px]" aria-hidden="true" />
+      <div className={cn("mt-0.5 overflow-hidden whitespace-nowrap text-[10px] leading-[14px]", p.stable ? "h-[14px] text-slate-400" : "min-h-[14px]")} role={p.status ? "status" : undefined} aria-live={p.status ? "polite" : undefined}>
+        {p.status ?? <span aria-hidden="true">&nbsp;</span>}
+      </div>
       <div className="mt-1 flex items-center gap-1.5">
         <button data-testid="timeline-prev-btn" onClick={() => step(-1)} aria-label="Precedente" className="rounded-md p-1.5 text-slate-300 transition-colors hover:bg-slate-800 hover:text-sky-300 active:scale-95"><SkipBack className="size-4" /></button>
         <button data-testid="radar-timeline-play-btn" onClick={() => p.setPlaying(!p.playing)} aria-label={p.playing ? "Pausa" : "Riproduci"}
@@ -78,9 +82,11 @@ export default function TimelinePlayer(p: Props) {
           {p.speed}×
         </button>
       </div>
-      {p.legend}
-      {p.note && <p className="mt-1 text-[10px] leading-snug text-slate-500" data-testid="timeline-note">{p.note}</p>}
+      {p.stable ? <div className="satellite-timeline-legend">{p.legend}</div> : p.legend}
+      {p.note && <p className={cn("mt-1 text-[10px] leading-snug text-slate-500", p.stable && "satellite-timeline-note")} data-testid="timeline-note">{p.note}</p>}
       {p.children}
     </div>
   );
 }
+
+export default memo(TimelinePlayer);
