@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { createSatelliteCache, satelliteNeighbors, satellitePrefetchBudget, satellitePrefetchSequence, satelliteStackUrl, satelliteSandwichUrl, sandwichDay, sandwichDaylight, blendSandwich, isSatelliteImage } from "./satelliteImages";
+import { createSatelliteCache, createSatellitePrefetchScheduler, satelliteMemoryCacheBudget, satelliteNeighbors, satellitePrefetchBudget, satellitePrefetchSequence, satelliteStackUrl, satelliteSandwichUrl, sandwichDay, sandwichDaylight, blendSandwich, isSatelliteImage } from "./satelliteImages";
 
 const imageUrl = (frame: number) => `https://view.eumetsat.int/test?time=${frame}&width=2048&height=1050`;
 function mockImages(width = 1400, height = 1000, delayedDecodes = 0) {
@@ -176,8 +176,42 @@ it("uses the calibrated IR color where the visible raster has no data", () => {
   expect([...transparentVis]).toEqual([...thermal]);
 });
 
-it("orders the complete satellite archive from the selected frame outwards", () => {
+it("orders and bounds the complete satellite archive by direction and playback", () => {
   expect(satellitePrefetchSequence(3, 8)).toEqual([4, 2, 5, 1, 6, 0, 7]);
   expect(satellitePrefetchSequence(0, 1)).toEqual([]);
   expect(satellitePrefetchSequence(0, 5)).toEqual([1, 4, 2, 3]);
+  expect(satellitePrefetchSequence(3, 8, -1)).toEqual([2, 4, 1, 5, 0, 6, 7]);
+  expect(satellitePrefetchSequence(3, 8, 1, true)).toEqual([4, 5, 2, 6, 1, 7, 0]);
+});
+
+it("adapts decoded-image memory to device limits", () => {
+  expect(satelliteMemoryCacheBudget(2, true)).toBe(48 * 1024 * 1024);
+  expect(satelliteMemoryCacheBudget(4)).toBe(128 * 1024 * 1024);
+  expect(satelliteMemoryCacheBudget(16)).toBe(256 * 1024 * 1024);
+});
+
+it("shares in-flight prefetch jobs, reprioritizes them, and respects concurrency", async () => {
+  const pending = new Map<string, { resolve: () => void; signal: AbortSignal }>();
+  const started: string[] = [];
+  const scheduler = createSatellitePrefetchScheduler({
+    isPrepared: () => false,
+    prefetch: (url, signal) => new Promise<void>((resolve) => {
+      started.push(url);
+      pending.set(url, { resolve, signal });
+      signal.addEventListener("abort", () => resolve(), { once: true });
+    }),
+  });
+  const urls = [0, 1, 2, 3, 4].map(imageUrl);
+  const plan = { scope: "visible:viewport-a", urls, index: 0, direction: 1, playing: false, concurrency: 2 };
+  scheduler.update(plan);
+  expect(started).toEqual([urls[1], urls[4]]);
+  scheduler.update({ ...plan, index: 3, direction: -1 });
+  expect(scheduler.snapshot()).toMatchObject({ active: 2, concurrency: 2 });
+  pending.get(urls[1])!.resolve();
+  await vi.waitFor(() => expect(started).toContain(urls[2]));
+  expect(started.filter((url) => url === urls[2])).toHaveLength(1);
+  scheduler.update({ ...plan, scope: "infrared:viewport-b" });
+  expect(pending.get(urls[4])!.signal.aborted).toBe(true);
+  scheduler.cancel();
+  await vi.waitFor(() => expect(scheduler.snapshot()).toMatchObject({ queued: 0, active: 0, scope: "" }));
 });
