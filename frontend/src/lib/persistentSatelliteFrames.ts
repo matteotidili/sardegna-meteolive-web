@@ -22,7 +22,7 @@ export function createPersistentSatelliteFrames(
     if (!opening) opening = new Promise<IDBDatabase | null>((resolve) => {
       try {
         const request = indexedDb.open(DB_NAME, DB_VERSION);
-        request.onupgradeneeded = () => {
+        request.onupgradeneeded = (event) => {
           const db = request.result;
           const frames = db.objectStoreNames.contains(STORE_NAME)
             ? request.transaction!.objectStore(STORE_NAME)
@@ -32,7 +32,7 @@ export function createPersistentSatelliteFrames(
           const meta = db.objectStoreNames.contains(META_STORE)
             ? request.transaction!.objectStore(META_STORE)
             : db.createObjectStore(META_STORE);
-          if (request.oldVersion < 2) {
+          if ((event as IDBVersionChangeEvent).oldVersion < 2) {
             let bytes = 0;
             const cursor = frames.openCursor();
             cursor.onsuccess = () => {
