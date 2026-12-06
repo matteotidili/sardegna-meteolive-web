@@ -239,11 +239,11 @@ export default function Home() {
     satelliteStackUrl(satQ.catalogs.map((catalog) => {
       const style = catalog.product === "sandwich" ? "mtg_fd_ir105_hrfi_style_02" : "";
       const directIr = regionalSatelliteUrl(catalog.wms_url, catalog.layer, catalog.format, satRenderBounds, time, isDesktop, style);
-      const ir = satelliteArchiveUrl(catalog.layer, style, satRenderBounds, time, directIr) ?? directIr;
+      const ir = satelliteArchiveUrl(catalog.layer, style, satRenderBounds, time, directIr, catalog.format) ?? directIr;
       const visible = catalog.sandwich_visible;
       const daylight = visible ? sandwichDaylight(time) : 0;
       const directVisible = visible ? regionalSatelliteUrl(visible.wms_url, visible.layer, visible.format, satRenderBounds, time, isDesktop) : "";
-      const visibleUrl = visible ? satelliteArchiveUrl(visible.layer, "", satRenderBounds, time, directVisible) ?? directVisible : "";
+      const visibleUrl = visible ? satelliteArchiveUrl(visible.layer, "", satRenderBounds, time, directVisible, visible.format) ?? directVisible : "";
       const url = visible && daylight > 0.02
         ? satelliteSandwichUrl(visibleUrl, ir, daylight)
         : ir;
@@ -255,11 +255,11 @@ export default function Home() {
     return sat.frames.map((time) => satelliteStackUrl(satQ.catalogs.map((catalog) => {
       const style = catalog.product === "sandwich" ? "mtg_fd_ir105_hrfi_style_02" : "";
       const directIr = regionalSatelliteUrl(catalog.wms_url, catalog.layer, catalog.format, satDetailBounds, time, isDesktop, style);
-      const ir = satelliteArchiveUrl(catalog.layer, style, satDetailBounds, time, directIr) ?? directIr;
+      const ir = satelliteArchiveUrl(catalog.layer, style, satDetailBounds, time, directIr, catalog.format) ?? directIr;
       const visible = catalog.sandwich_visible;
       const daylight = visible ? sandwichDaylight(time) : 0;
       const directVisible = visible ? regionalSatelliteUrl(visible.wms_url, visible.layer, visible.format, satDetailBounds, time, isDesktop) : "";
-      const visibleUrl = visible ? satelliteArchiveUrl(visible.layer, "", satDetailBounds, time, directVisible) ?? directVisible : "";
+      const visibleUrl = visible ? satelliteArchiveUrl(visible.layer, "", satDetailBounds, time, directVisible, visible.format) ?? directVisible : "";
       const url = visible && daylight > 0.02
         ? satelliteSandwichUrl(visibleUrl, ir, daylight)
         : ir;

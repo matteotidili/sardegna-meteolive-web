@@ -45,14 +45,32 @@ describe("Mediterranean satellite archive", () => {
     expect(satelliteDetailBounds(domain, [44, 13, 36, 5], 8)).not.toEqual([[37.8, 6.8], [42.4, 11.3]]);
   });
 
-  it("maps only exact native WMS frames to the archive and keeps a direct WMS fallback", () => {
+  it("maps all ten satellite products to shared archive packages and keeps a direct WMS fallback", () => {
     const bounds: [number, number][] = [[37.8, 6.8], [42.4, 11.3]];
     const direct = "https://view.eumetsat.int/geoserver/mtg_fd/ir105_hrfi/ows?time=2026-12-05T16%3A20%3A00Z";
-    const archived = satelliteArchiveUrl("mtg_fd:ir105_hrfi", "mtg_fd_ir105_hrfi_style_02", bounds, "2026-12-05T16:20:00Z", direct);
-    const url = new URL(archived!);
-    expect(url.pathname).toBe("/satellite-frame/ir105-sandwich/sardegna/20261205T1620Z.jpg");
-    expect(url.searchParams.get("fallback")).toBe(direct);
-    expect(satelliteArchiveUrl("mtg_fd:rgb_cloudphase", "", bounds, "2026-12-05T16:20:00Z", direct)).toBeNull();
+    const time = "2026-12-05T16:20:00Z";
+    const sandwich = new URL(satelliteArchiveUrl("mtg_fd:ir105_hrfi", "mtg_fd_ir105_hrfi_style_02", bounds, time, direct, "image/png")!);
+    expect(sandwich.pathname).toBe("/satellite-frame/ir105-sandwich/sardegna/20261205T1620Z.png");
+    expect(sandwich.searchParams.get("fallback")).toBe(direct);
+    const products: Array<[string, string, string]> = [
+      ["mtg_fd:ir105_hrfi", "", "image/jpeg"], ["mtg_fd:vis06_hrfi", "", "image/jpeg"],
+      ["msg_fes:rdt", "", "image/png"], ["mtg_fd:rgb_geocolour", "", "image/png"],
+      ["mtg_fd:rgb_cloudtype", "", "image/png"], ["mtg_fd:rgb_cloudphase", "", "image/jpeg"],
+      ["mtg_fd:rgb_snow", "", "image/jpeg"], ["mtg_fd:h40b", "", "image/png"],
+      ["mtg_fd:li_afa", "", "image/png"],
+    ];
+    const paths = products.map(([layer, style, format]) => new URL(satelliteArchiveUrl(layer, style, bounds, time, direct, format)!).pathname);
+    expect(paths).toEqual([
+      "/satellite-frame/ir105/sardegna/20261205T1620Z.jpg",
+      "/satellite-frame/vis06/sardegna/20261205T1620Z.jpg",
+      "/satellite-frame/rdt/sardegna/20261205T1620Z.png",
+      "/satellite-frame/geocolour/sardegna/20261205T1620Z.png",
+      "/satellite-frame/cloudtype/sardegna/20261205T1620Z.png",
+      "/satellite-frame/cloudphase/sardegna/20261205T1620Z.jpg",
+      "/satellite-frame/snowfog/sardegna/20261205T1620Z.jpg",
+      "/satellite-frame/h40b/sardegna/20261205T1620Z.png",
+      "/satellite-frame/li/sardegna/20261205T1620Z.png",
+    ]);
     expect(satelliteArchiveUrl("mtg_fd:ir105_hrfi", "", [[37, 6], [43, 12]], "2026-12-05T16:20:00Z", direct)).toBeNull();
   });
 
