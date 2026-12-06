@@ -19,17 +19,22 @@ export function satelliteArchiveRegion(bounds: [number, number][]): "overview" |
 }
 
 export function satelliteArchiveUrl(
-  layer: string, style: string, bounds: [number, number][], time: string, fallbackUrl: string,
+  layer: string, style: string, bounds: [number, number][], time: string, fallbackUrl: string, format = "image/jpeg",
 ): string | null {
   const region = satelliteArchiveRegion(bounds);
   const name = layer.split(":").at(-1);
-  const product = name === "ir105_hrfi"
-    ? style === "mtg_fd_ir105_hrfi_style_02" ? "ir105-sandwich" : "ir105"
-    : name === "vis06_hrfi" && !style ? "vis06" : null;
+  const products: Record<string, string> = {
+    ir105_hrfi: style === "mtg_fd_ir105_hrfi_style_02" ? "ir105-sandwich" : "ir105",
+    vis06_hrfi: "vis06", rdt: "rdt", rgb_geocolour: "geocolour", rgb_truecolour: "geocolour",
+    rgb_cloudtype: "cloudtype", rgb_cloudphase: "cloudphase", rgb_snow: "snowfog", h40b: "h40b", li_afa: "li",
+  };
+  const product = name ? products[name] : null;
   const date = new Date(time);
   if (!region || !product || Number.isNaN(date.getTime())) return null;
   const stamp = date.toISOString().slice(0, 16).replace(/[-:]/g, "") + "Z";
-  const url = new URL(`/satellite-frame/${product}/${region}/${stamp}.jpg`, SATELLITE_ARCHIVE_WORKER);
+  const extension = format === "image/png" ? "png" : format === "image/jpeg" ? "jpg" : null;
+  if (!extension) return null;
+  const url = new URL(`/satellite-frame/${product}/${region}/${stamp}.${extension}`, SATELLITE_ARCHIVE_WORKER);
   url.searchParams.set("fallback", fallbackUrl);
   return url.toString();
 }
