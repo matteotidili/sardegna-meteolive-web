@@ -26,7 +26,7 @@ export function satelliteArchiveUrl(
   const products: Record<string, string> = {
     ir105_hrfi: style === "mtg_fd_ir105_hrfi_style_02" ? "ir105-sandwich" : "ir105",
     vis06_hrfi: "vis06", rdt: "rdt", rgb_geocolour: "geocolour", rgb_truecolour: "geocolour",
-    rgb_cloudtype: "cloudtype", rgb_cloudphase: "cloudphase", rgb_snow: "snowfog", h40b: "h40b", li_afa: "li",
+    rgb_cloudtype: "cloudtype",
   };
   const product = name ? products[name] : null;
   const date = new Date(time);

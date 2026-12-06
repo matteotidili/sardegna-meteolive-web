@@ -45,7 +45,7 @@ describe("Mediterranean satellite archive", () => {
     expect(satelliteDetailBounds(domain, [44, 13, 36, 5], 8)).not.toEqual([[37.8, 6.8], [42.4, 11.3]]);
   });
 
-  it("maps all ten satellite products to shared archive packages and keeps a direct WMS fallback", () => {
+  it("maps the six retained satellite products to shared archive packages and keeps a direct WMS fallback", () => {
     const bounds: [number, number][] = [[37.8, 6.8], [42.4, 11.3]];
     const direct = "https://view.eumetsat.int/geoserver/mtg_fd/ir105_hrfi/ows?time=2026-12-05T16%3A20%3A00Z";
     const time = "2026-12-05T16:20:00Z";
@@ -55,9 +55,7 @@ describe("Mediterranean satellite archive", () => {
     const products: Array<[string, string, string]> = [
       ["mtg_fd:ir105_hrfi", "", "image/jpeg"], ["mtg_fd:vis06_hrfi", "", "image/jpeg"],
       ["msg_fes:rdt", "", "image/png"], ["mtg_fd:rgb_geocolour", "", "image/png"],
-      ["mtg_fd:rgb_cloudtype", "", "image/png"], ["mtg_fd:rgb_cloudphase", "", "image/jpeg"],
-      ["mtg_fd:rgb_snow", "", "image/jpeg"], ["mtg_fd:h40b", "", "image/png"],
-      ["mtg_fd:li_afa", "", "image/png"],
+      ["mtg_fd:rgb_cloudtype", "", "image/png"],
     ];
     const paths = products.map(([layer, style, format]) => new URL(satelliteArchiveUrl(layer, style, bounds, time, direct, format)!).pathname);
     expect(paths).toEqual([
@@ -66,11 +64,10 @@ describe("Mediterranean satellite archive", () => {
       "/satellite-frame/rdt/sardegna/20261205T1620Z.png",
       "/satellite-frame/geocolour/sardegna/20261205T1620Z.png",
       "/satellite-frame/cloudtype/sardegna/20261205T1620Z.png",
-      "/satellite-frame/cloudphase/sardegna/20261205T1620Z.jpg",
-      "/satellite-frame/snowfog/sardegna/20261205T1620Z.jpg",
-      "/satellite-frame/h40b/sardegna/20261205T1620Z.png",
-      "/satellite-frame/li/sardegna/20261205T1620Z.png",
     ]);
+    for (const layer of ["mtg_fd:rgb_cloudphase", "mtg_fd:rgb_snow", "mtg_fd:h40b", "mtg_fd:li_afa"]) {
+      expect(satelliteArchiveUrl(layer, "", bounds, time, direct, "image/png")).toBeNull();
+    }
     expect(satelliteArchiveUrl("mtg_fd:ir105_hrfi", "", [[37, 6], [43, 12]], "2026-12-05T16:20:00Z", direct)).toBeNull();
   });
 

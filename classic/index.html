@@ -709,7 +709,7 @@ header .live{margin-left:0}
       </button>
       <div class="accordion-body"><div class="accordion-inner">
         <button class="btn" id="lightningBtn">Fulmini <span>OFF</span></button>
-        <div class="layer-note" id="lightningInfo">Blitzortung / LightningMaps · LIVE + storico 2 h<div id="lightningMeta" style="margin-top:5px">LIVE realtime · storico MTG LI a passi di 5 min</div></div>
+        <div class="layer-note" id="lightningInfo">Blitzortung / LightningMaps · LIVE<div id="lightningMeta" style="margin-top:5px">LIVE realtime</div></div>
       </div></div>
     </div>
 
@@ -722,12 +722,6 @@ header .live{margin-left:0}
         <div class="layer-note" id="satMetInfo">MTG FCI True Colour RGB · 1 km · EUMETSAT</div>
         <button class="btn" id="satIr105Btn">Satellite IR10.5 HRFI <span>OFF</span></button>
         <div class="layer-note" id="satIr105Info">FCI HRFI IR10.5 µm · 1 km · giorno/notte · EUMETSAT</div>
-        <button class="btn" id="satCloudPhaseBtn">Satellite Cloud Phase RGB <span>OFF</span></button>
-        <div class="layer-note" id="satCloudPhaseInfo">MTG FCI Cloud Phase RGB · microfisica delle nubi · diurno · EUMETSAT</div>
-        <button class="btn" id="satSnowFogBtn">Satellite Day Snow Fog RGB <span>OFF</span></button>
-        <div class="layer-note" id="satSnowFogInfo">MTG Day Snow Fog RGB · neve, nebbia e nubi basse · diurno · EUMETSAT</div>
-        <button class="btn" id="satPrecipRateBtn">Satellite Precipitation Rate <span>OFF</span></button>
-        <div class="layer-note" id="satPrecipRateInfo">H40B · rain rate al suolo · blended FCI IR / LEO MW · EUMETSAT H SAF</div>
       </div></div>
     </div>
 
@@ -803,7 +797,6 @@ header .live{margin-left:0}
 <div class="timeline" id="radarTimeline"><div class="time-kind">RADAR</div><button class="timebtn" id="radarPrev" title="Frame precedente">‹</button><button class="timebtn" id="radarPlay" title="Riproduci">▶</button><button class="timebtn" id="radarNext" title="Frame successivo">›</button><div class="radar-speed-switch" role="group" aria-label="Velocità di riproduzione radar"><button type="button" class="radar-speed-opt active" data-radar-speed="1" aria-pressed="true" title="Velocità normale">1×</button><button type="button" class="radar-speed-opt" data-radar-speed="2" aria-pressed="false" title="Velocità doppia">2×</button><button type="button" class="radar-speed-opt" data-radar-speed="3" aria-pressed="false" title="Velocità tripla">3×</button></div><input id="radarRange" type="range" min="0" max="36" value="36" step="1" aria-label="Sequenza temporale radar"><div class="time-label" id="radarTime">ULTIMO</div></div>
 <div class="timeline" id="operaTimeline"><div class="time-kind">EU RADAR</div><button class="timebtn" id="operaPrev" title="Frame precedente">‹</button><button class="timebtn" id="operaPlay" title="Riproduci">▶</button><button class="timebtn" id="operaNext" title="Frame successivo">›</button><input id="operaRange" type="range" min="0" max="11" value="11" step="1" aria-label="Sequenza temporale radar Europa"><div class="time-label" id="operaTime">ULTIMO</div></div>
 <div class="timeline" id="satTimeline"><div class="time-kind">SAT</div><button class="timebtn" id="satPrev" title="Frame precedente">‹</button><button class="timebtn" id="satPlay" title="Riproduci">▶</button><button class="timebtn" id="satNext" title="Frame successivo">›</button><input id="satRange" type="range" min="0" max="18" value="18" step="1" aria-label="Sequenza temporale satellite"><div class="time-label" id="satTime">ULTIMO</div></div>
-<div class="timeline" id="lightningTimeline"><div class="time-kind">FULMINI</div><button class="timebtn" id="lightningPrev" title="Frame precedente">‹</button><button class="timebtn" id="lightningPlay" title="Riproduci storico">▶</button><button class="timebtn" id="lightningNext" title="Frame successivo">›</button><input id="lightningRange" type="range" min="0" max="24" value="24" step="1" aria-label="Storico fulmini ultime due ore"><div class="time-label" id="lightningTime">LIVE</div></div>
 <div class="status" id="status">Caricamento dati MeteoHub…</div>
 </main></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -1009,24 +1002,6 @@ const SAT_PRODUCTS={
     label:'FCI HRFI IR10.5 µm',
     attribution:'© EUMETSAT · MTG FCI HRFI IR10.5 µm',
     format:'image/jpeg'
-  },
-  cloudphase:{
-    layer:'mtg_fd:rgb_cloudphase',
-    label:'MTG Cloud Phase RGB',
-    attribution:'© EUMETSAT · MTG FCI Cloud Phase RGB',
-    format:'image/jpeg'
-  },
-  snowfog:{
-    layer:'mtg_fd:rgb_snow',
-    label:'MTG Day Snow Fog RGB',
-    attribution:'© EUMETSAT · MTG Day Snow Fog RGB',
-    format:'image/jpeg'
-  },
-  preciprate:{
-    layer:'mtg_fd:h40b',
-    label:'MTG Precipitation Rate H40B',
-    attribution:'© EUMETSAT / H SAF · H40B Precipitation Rate',
-    format:'image/png'
   }
 };
 const SAT_DOMAIN_BOUNDS=L.latLngBounds([[31.5,-6],[49,20]]);
@@ -1319,7 +1294,7 @@ const lightningPulseLayer=L.layerGroup();
 let lightningOn=false,lightningSocket=null,lightningReconnectTimer=null,lightningRenderTimer=null,lightningReconnectDelay=2500,lightningSubscriptionTimer=null;
 let lightningBatchCount=0,lightningLiveLastBatchAt=0;
 let lightningStrikes=[],lightningSeen=new Map(),lightningLastStrikeTime=null,lightningLastIdBySrc={},lightningFeedLoops=0;
-let lightningHistoryLayer=null,lightningHistoryFrames=[],lightningIndex=24,lightningMode='live',lightningAnimTimer=null,lightningHistoryLatest=null,lightningCacheSaveTimer=null;
+let lightningCacheSaveTimer=null;
 let radarOn=false,radarFrames=[],radarIndex=36,radarTimer=null,cumActive=null,stationsOn=true;
 let radarProductKey='VMI',radarLoadToken=0;
 let aromeForecast=null,aromeIndex=0,aromeOverlay=null,aromePlayTimer=null,aromeLoading=false,aromeProductKey='precip_1h';
@@ -1831,7 +1806,7 @@ function lightningColor(ageMin){
 function update3dLightning(){
   if(!map3d||!map3dStyleReady||!map3d.getSource('lightning-3d'))return;
   const now=Date.now(),cut=now-60*60*1000;
-  const features=lightningOn&&lightningMode==='live'?lightningStrikes.filter(s=>s.time>=cut).map(s=>{
+  const features=lightningOn?lightningStrikes.filter(s=>s.time>=cut).map(s=>{
     const age=(now-s.time)/60000,isNew=age<.5;
     return {
       type:'Feature',geometry:{type:'Point',coordinates:[s.lon,s.lat]},
@@ -1869,7 +1844,7 @@ function ensureMap3d(){
   map3d.on('moveend',()=>{
     if(mode3d){
       scheduleMobile3dStations(40);
-      if(lightningOn&&lightningMode==='live')scheduleLightningSubscription('u');
+      if(lightningOn)scheduleLightningSubscription('u');
       scheduleViewSave()
     }
   });
@@ -2280,14 +2255,10 @@ function cumLegendHtml(){
 }
 function lightningLegendHtml(){
   if(!lightningOn)return '';
-  if(lightningMode==='history'){
-    const u=SAT_WMS+'?service=WMS&request=GetLegendGraphic&version=1.1.1&format=image/png&layer=mtg_fd:li_afa';
-    return '<div class="map-legend-row"><div class="map-legend-title">Storico fulmini · MTG Lightning Imager · AFA 5 min</div><img class="li-legend-img" src="'+u+'" alt="Legenda MTG Lightning Imager"><div class="map-legend-note">Frame storico satellitare EUMETSAT · usato per garantire subito 2 ore di archivio</div></div>'
-  }
   return '<div class="map-legend-row"><div class="map-legend-title">Fulmini LIVE · colore = età della scarica</div><div class="lightning-scale"><span><i class="lightning-dot" style="background:#fff34d"></i>0–5 min</span><span><i class="lightning-dot" style="background:#ff9f1a"></i>5–15 min</span><span><i class="lightning-dot" style="background:#ef5b35"></i>15–30 min</span><span><i class="lightning-dot" style="background:#b53b4b"></i>30–45 min</span><span><i class="lightning-dot" style="background:#6f3a44"></i>45–60 min</span></div><div class="lightning-direction"><span>Più recente</span><span>Più vecchio</span></div><div class="map-legend-note">Anello bianco pulsante = scarica appena ricevuta · Blitzortung / LightningMaps</div></div>'
 }
 function activeTimelineElements(){
-  return ['radarTimeline','operaTimeline','satTimeline','lightningTimeline','aromeTimeline']
+  return ['radarTimeline','operaTimeline','satTimeline','aromeTimeline']
     .map(id=>document.getElementById(id))
     .filter(x=>x&&x.classList.contains('on'))
 }
@@ -3851,37 +3822,22 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadMeteoa
 
 const satMetBtn=document.getElementById('satMetBtn'),satMetInfo=document.getElementById('satMetInfo');
 const satIr105Btn=document.getElementById('satIr105Btn'),satIr105Info=document.getElementById('satIr105Info');
-const satCloudPhaseBtn=document.getElementById('satCloudPhaseBtn'),satCloudPhaseInfo=document.getElementById('satCloudPhaseInfo');
-const satSnowFogBtn=document.getElementById('satSnowFogBtn'),satSnowFogInfo=document.getElementById('satSnowFogInfo');
-const satPrecipRateBtn=document.getElementById('satPrecipRateBtn'),satPrecipRateInfo=document.getElementById('satPrecipRateInfo');
 const satTimeline=document.getElementById('satTimeline'),satRange=document.getElementById('satRange'),satTime=document.getElementById('satTime'),satPlay=document.getElementById('satPlay');
 
 function syncTimelineStack(){layoutTimelineStack();legend()}
 function satLabel(d){return d.toLocaleString('it-IT',{timeZone:'Europe/Rome',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).replace(',',' ·')}
 function satInfoEl(){
   if(satProduct==='ir105')return satIr105Info;
-  if(satProduct==='cloudphase')return satCloudPhaseInfo;
-  if(satProduct==='snowfog')return satSnowFogInfo;
-  if(satProduct==='preciprate')return satPrecipRateInfo;
   return satMetInfo
 }
 function satProductLabel(){return activeSatProduct().label}
 function updateSatProductUi(){
   const tc=satMetOn&&satProduct==='truecolour',
-        ir=satMetOn&&satProduct==='ir105',
-        cp=satMetOn&&satProduct==='cloudphase',
-        sf=satMetOn&&satProduct==='snowfog',
-        pr=satMetOn&&satProduct==='preciprate';
+        ir=satMetOn&&satProduct==='ir105';
   satMetBtn.classList.toggle('active',tc);satMetBtn.lastElementChild.textContent=tc?'ON':'OFF';
   satIr105Btn.classList.toggle('active',ir);satIr105Btn.lastElementChild.textContent=ir?'ON':'OFF';
-  satCloudPhaseBtn.classList.toggle('active',cp);satCloudPhaseBtn.lastElementChild.textContent=cp?'ON':'OFF';
-  satSnowFogBtn.classList.toggle('active',sf);satSnowFogBtn.lastElementChild.textContent=sf?'ON':'OFF';
-  satPrecipRateBtn.classList.toggle('active',pr);satPrecipRateBtn.lastElementChild.textContent=pr?'ON':'OFF';
   satMetInfo.classList.toggle('on',tc);
   satIr105Info.classList.toggle('on',ir);
-  satCloudPhaseInfo.classList.toggle('on',cp);
-  satSnowFogInfo.classList.toggle('on',sf);
-  satPrecipRateInfo.classList.toggle('on',pr)
 }
 function buildSatFrames(latest){
   const end=new Date(latest),frames=[];
@@ -4119,9 +4075,6 @@ async function activateSatProduct(name){
 
 satMetBtn.onclick=()=>activateSatProduct('truecolour');
 satIr105Btn.onclick=()=>activateSatProduct('ir105');
-satCloudPhaseBtn.onclick=()=>activateSatProduct('cloudphase');
-satSnowFogBtn.onclick=()=>activateSatProduct('snowfog');
-satPrecipRateBtn.onclick=()=>activateSatProduct('preciprate');
 
 document.getElementById('satPrev').onclick=async()=>{
   stopSatAnimation();
@@ -5037,10 +4990,6 @@ async function latestProductTime(apiType){
 const lightningBtn=document.getElementById('lightningBtn');
 const lightningInfo=document.getElementById('lightningInfo');
 const lightningMeta=document.getElementById('lightningMeta');
-const lightningTimeline=document.getElementById('lightningTimeline');
-const lightningRange=document.getElementById('lightningRange');
-const lightningTime=document.getElementById('lightningTime');
-const lightningPlay=document.getElementById('lightningPlay');
 const LIGHTNING_WS='wss://live2.lightningmaps.org/';
 const LIGHTNING_LIVE_AGE=60*60*1000;
 const LIGHTNING_MAX_AGE=2*60*60*1000;
@@ -5048,7 +4997,6 @@ const LIGHTNING_MAX_BUFFER=30000;
 const LIGHTNING_CACHE_MAX=12000;
 const LIGHTNING_CACHE_KEY='smm-lightning-history-v3';
 const LIGHTNING_ATTR='Fulmini © Blitzortung.org contributors / LightningMaps.org';
-const LI_LAYER='mtg_fd:li_afa';
 
 function lightningKey(s){
   const src=s?.src;
@@ -5135,7 +5083,6 @@ function lightningStyle(ageMs){
 function renderLightning(){
   if(!lightningOn)return;
   pruneLightning();
-  if(lightningMode!=='live'){update3dLightning();return}
   lightningLayer.clearLayers();
   lightningPulseLayer.clearLayers();
   const bounds=map.getBounds().pad(.18),now=Date.now(),cut=now-LIGHTNING_LIVE_AGE;
@@ -5203,7 +5150,7 @@ function addLightningStrokes(strokes){
     lightningStrikes.sort((a,b)=>a.time-b.time);
     pruneLightning();
     scheduleLightningCacheSave();
-    if(lightningMode==='live')renderLightning();
+    renderLightning();
     legend()
   }
 }
@@ -5215,7 +5162,7 @@ function closeLightningSocket(){
 }
 function scheduleLightningReconnect(){
   if(!lightningOn||lightningReconnectTimer)return;
-  if(lightningMode==='live')lightningMeta.textContent='LIVE · riconnessione…';
+  lightningMeta.textContent='LIVE · riconnessione…';
   const delay=lightningReconnectDelay;
   lightningReconnectTimer=setTimeout(()=>{
     lightningReconnectTimer=null;
@@ -5252,13 +5199,13 @@ function scheduleLightningSubscription(reason='u'){
   if(lightningSubscriptionTimer)clearTimeout(lightningSubscriptionTimer);
   lightningSubscriptionTimer=setTimeout(()=>{
     lightningSubscriptionTimer=null;
-    if(lightningOn&&lightningMode==='live')sendLightningSubscription(reason)
+    if(lightningOn)sendLightningSubscription(reason)
   },180)
 }
 function connectLightningLive(){
   if(!lightningOn||document.hidden)return;
   closeLightningSocket();
-  if(lightningMode==='live')lightningMeta.textContent='LIVE · connessione…';
+  lightningMeta.textContent='LIVE · connessione…';
   let ws;
   try{ws=new WebSocket(LIGHTNING_WS)}catch(e){scheduleLightningReconnect();return}
   lightningSocket=ws;
@@ -5269,7 +5216,7 @@ function connectLightningLive(){
     if(lightningSocket!==ws)return;
     lightningReconnectDelay=2500;
     sendLightningSubscription('open');
-    if(lightningMode==='live')renderLightning()
+    renderLightning()
   };
   ws.onmessage=e=>{
     if(lightningSocket!==ws)return;
@@ -5281,7 +5228,7 @@ function connectLightningLive(){
       lightningBatchCount++;
       lightningLiveLastBatchAt=Date.now();
       if(d.strokes.length)addLightningStrokes(d.strokes);
-      else if(lightningMode==='live')renderLightning()
+      else renderLightning()
     }
   };
   ws.onerror=()=>{
@@ -5292,160 +5239,48 @@ function connectLightningLive(){
   ws.onclose=()=>{
     if(lightningSocket===ws){
       lightningSocket=null;
-      if(lightningOn&&lightningMode==='live')renderLightning();
+      if(lightningOn)renderLightning();
       scheduleLightningReconnect()
     }
   }
-}
-function liProbeUrl(d){
-  const q=new URLSearchParams({
-    service:'WMS',request:'GetMap',version:'1.1.1',layers:LI_LAYER,styles:'',
-    format:'image/png',transparent:'true',srs:'EPSG:4326',
-    bbox:'-12,28,35,48',width:'128',height:'64',time:new Date(d).toISOString()
-  });
-  return SAT_WMS+'?'+q.toString()
-}
-async function liFrameAvailable(d){
-  try{
-    const r=await fetch(liProbeUrl(d)+'&_probe='+Date.now(),{cache:'no-store'});
-    if(!r.ok)return false;
-    const ct=(r.headers.get('content-type')||'').toLowerCase();
-    if(!ct.includes('image'))return false;
-    const b=await r.blob();
-    return b.size>1500
-  }catch(e){return false}
-}
-async function findLatestLiTime(){
-  const step=5*60000,start=Math.floor(Date.now()/step)*step;
-  for(let i=1;i<13;i++){
-    const d=new Date(start-i*step);
-    if(await liFrameAvailable(d))return d
-  }
-  return new Date(start-10*60000)
-}
-function buildLightningHistoryFrames(latest){
-  const end=new Date(latest);
-  lightningHistoryLatest=end;
-  lightningHistoryFrames=[];
-  for(let i=23;i>=0;i--)lightningHistoryFrames.push(new Date(end.getTime()-i*5*60000));
-  lightningRange.min='0';lightningRange.max='24';lightningRange.step='1';
-  if(lightningMode==='live'){lightningIndex=24;lightningRange.value='24'}
-}
-async function loadLightningHistoryFrames(){
-  const latest=await findLatestLiTime();
-  buildLightningHistoryFrames(latest);
-  if(lightningMode==='history'&&lightningIndex<24)setLightningFrame(lightningIndex)
-}
-function lightningHistoryLabel(d){
-  return d.toLocaleString('it-IT',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit'})
-}
-function showLightningHistoryFrame(d){
-  if(!d)return;
-  if(!lightningHistoryLayer){
-    lightningHistoryLayer=L.tileLayer.wms(SAT_WMS,{
-      pane:'lightning',layers:LI_LAYER,styles:'',format:'image/png',transparent:true,
-      version:'1.1.1',time:d.toISOString(),opacity:.92,maxZoom:18,tileSize:256,
-      updateWhenZooming:false,updateWhenIdle:true,keepBuffer:3,crossOrigin:true,
-      attribution:'© EUMETSAT · MTG Lightning Imager'
-    })
-  }else{
-    lightningHistoryLayer.setParams({time:d.toISOString()},false);
-    lightningHistoryLayer.redraw()
-  }
-  if(lightningOn&&!map.hasLayer(lightningHistoryLayer))lightningHistoryLayer.addTo(map)
-}
-function setLightningFrame(i){
-  lightningIndex=Math.max(0,Math.min(24,Number(i)));
-  lightningRange.value=String(lightningIndex);
-  if(lightningIndex===24){
-    lightningMode='live';
-    if(lightningHistoryLayer&&map.hasLayer(lightningHistoryLayer))map.removeLayer(lightningHistoryLayer);
-    if(lightningOn&&!map.hasLayer(lightningLayer))lightningLayer.addTo(map);
-    if(lightningOn&&!map.hasLayer(lightningPulseLayer))lightningPulseLayer.addTo(map);
-    lightningTime.textContent='LIVE';
-    lightningBtn.lastElementChild.textContent='LIVE';
-    renderLightning()
-  }else{
-    lightningMode='history';
-    lightningLayer.clearLayers();lightningPulseLayer.clearLayers();
-    if(map.hasLayer(lightningLayer))map.removeLayer(lightningLayer);
-    if(map.hasLayer(lightningPulseLayer))map.removeLayer(lightningPulseLayer);
-    const d=lightningHistoryFrames[lightningIndex];
-    if(d){
-      showLightningHistoryFrame(d);
-      lightningTime.textContent=lightningHistoryLabel(d)+' · LI';
-      lightningMeta.textContent='STORICO MTG LI · AFA 5 min · '+lightningHistoryLabel(d);
-    }else{
-      lightningTime.textContent='caricamento…';
-      lightningMeta.textContent='Preparazione storico MTG LI…'
-    }
-    lightningBtn.lastElementChild.textContent='STORICO';
-    update3dLightning()
-  }
-  legend();layoutTimelineStack();syncAccordionStates()
-}
-function stopLightningAnimation(){
-  if(lightningAnimTimer){clearInterval(lightningAnimTimer);lightningAnimTimer=null}
-  lightningPlay.textContent='▶';lightningPlay.classList.remove('active');lightningPlay.title='Riproduci storico'
-}
-function startLightningAnimation(){
-  if(!lightningHistoryFrames.length)return;
-  if(lightningIndex>=24)setLightningFrame(0);
-  lightningPlay.textContent='Ⅱ';lightningPlay.classList.add('active');lightningPlay.title='Pausa';
-  lightningAnimTimer=setInterval(()=>{
-    if(lightningIndex>=24){stopLightningAnimation();return}
-    setLightningFrame(lightningIndex+1);
-    if(lightningIndex>=24)stopLightningAnimation()
-  },800)
 }
 function setLightningState(on){
   lightningOn=on;
   if(on){
     closeMobilePanels();
     loadLightningCache();
-    lightningTimeline.classList.add('on');
-    if(!lightningHistoryFrames.length)loadLightningHistoryFrames();
     map.attributionControl.addAttribution(LIGHTNING_ATTR);
     connectLightningLive();
-    setLightningFrame(lightningIndex);
     if(lightningRenderTimer)clearInterval(lightningRenderTimer);
-    lightningRenderTimer=setInterval(()=>{if(lightningMode==='live')renderLightning()},2000)
+    renderLightning();
+    lightningRenderTimer=setInterval(renderLightning,2000)
   }else{
-    stopLightningAnimation();
     if(lightningReconnectTimer){clearTimeout(lightningReconnectTimer);lightningReconnectTimer=null}
     if(lightningRenderTimer){clearInterval(lightningRenderTimer);lightningRenderTimer=null}
     closeLightningSocket();saveLightningCache();
     lightningLayer.clearLayers();lightningPulseLayer.clearLayers();
     if(map.hasLayer(lightningLayer))map.removeLayer(lightningLayer);
     if(map.hasLayer(lightningPulseLayer))map.removeLayer(lightningPulseLayer);
-    if(lightningHistoryLayer&&map.hasLayer(lightningHistoryLayer))map.removeLayer(lightningHistoryLayer);
-    lightningTimeline.classList.remove('on');
     map.attributionControl.removeAttribution(LIGHTNING_ATTR);
-    lightningMode='live';lightningIndex=24;lightningRange.value='24';lightningTime.textContent='LIVE';
-    lightningMeta.textContent='LIVE realtime · storico MTG LI a passi di 5 min';
+    lightningMeta.textContent='LIVE realtime';
     update3dLightning()
   }
   lightningBtn.classList.toggle('active',on);
-  lightningBtn.lastElementChild.textContent=on?(lightningMode==='live'?'LIVE':'STORICO'):'OFF';
+  lightningBtn.lastElementChild.textContent=on?'LIVE':'OFF';
   lightningInfo.classList.toggle('on',on);
   syncTimelineStack();
   syncAccordionStates()
 }
 lightningBtn.onclick=()=>setLightningState(!lightningOn);
-document.getElementById('lightningPrev').onclick=()=>{stopLightningAnimation();setLightningFrame(lightningIndex-1)};
-document.getElementById('lightningNext').onclick=()=>{stopLightningAnimation();setLightningFrame(lightningIndex+1)};
-lightningPlay.onclick=()=>lightningAnimTimer?stopLightningAnimation():startLightningAnimation();
-lightningRange.oninput=()=>{stopLightningAnimation();setLightningFrame(Number(lightningRange.value))};
-map.on('moveend',()=>{if(lightningOn&&lightningMode==='live'){scheduleLightningSubscription('u');renderLightning()}});
+map.on('moveend',()=>{if(lightningOn){scheduleLightningSubscription('u');renderLightning()}});
 document.addEventListener('visibilitychange',()=>{
   if(!lightningOn)return;
   if(document.hidden){
     saveLightningCache();closeLightningSocket()
   }else{
-    connectLightningLive();if(lightningMode==='live')renderLightning()
+    connectLightningLive();renderLightning()
   }
 });
-setInterval(()=>{if(lightningOn&&lightningMode==='live')loadLightningHistoryFrames()},5*60*1000);
 
 // Campioni DPC su Sardegna: una tile non esistente può far apparire
 // un intero layer vuoto. Verifichiamo che il WebP esista prima del cambio.

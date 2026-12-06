@@ -78,6 +78,15 @@ it("opens the IR archive from published catalogue times with no image probes", a
   expect(catalog.frames.at(-1)).toBe("2026-11-18T12:00:00.000Z");
 });
 
+it("rejects retired satellite products without requesting EUMETSAT metadata", async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  for (const product of ["cloudphase", "snowfog", "preciprate", "li"]) {
+    await expect(getSatellite(product)).rejects.toThrow("Prodotto satellitare non supportato");
+  }
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
 it("keeps the source-published satellite cadence and gaps in the rolling three-hour window", () => {
   const { frames } = satelliteTimes(
     "2026-11-28T12:00:00Z/2026-11-28T12:10:00Z/PT5M,2026-11-28T12:20:00Z/2026-11-28T15:00:00Z/PT5M",
