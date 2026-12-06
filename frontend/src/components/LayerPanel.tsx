@@ -16,10 +16,6 @@ export const SAT_OPTIONS: { key: string; title: string; sub: string }[] = [
   { key: "rdt", title: "RDT · Celle temporalesche", sub: "MSG / NWC SAF · passo 15 min" },
   { key: "truecolour", title: "MTG GeoColour RGB", sub: "FCI · giorno e notte" },
   { key: "cloudtype", title: "MTG Cloud Type RGB", sub: "Tipologia delle nubi · diurno" },
-  { key: "cloudphase", title: "MTG Cloud Phase RGB", sub: "Microfisica nubi · diurno" },
-  { key: "snowfog", title: "MTG Day Snow Fog RGB", sub: "Neve, nebbia, nubi basse · diurno" },
-  { key: "preciprate", title: "H SAF H40B", sub: "Precipitation rate · prodotto derivato" },
-  { key: "li", title: "MTG LI · Area dei lampi (AFA)", sub: "EUMETSAT · giorno e notte · passo 5 min" },
 ];
 
 interface Props {

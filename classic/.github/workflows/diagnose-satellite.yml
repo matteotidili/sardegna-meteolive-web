@@ -35,12 +35,12 @@ jobs:
               except Exception as e:print(tag,type(e).__name__,str(e)[:200],flush=True)
               return b''
           caps=req({'service':'WMS','version':'1.3.0','request':'GetCapabilities'},'CAPABILITIES',25)
-          for name in ('rgb_truecolour','ir105_hrfi','rgb_cloudphase','rgb_snow','h40b','rgb_geocolour'):
+          for name in ('rgb_truecolour','ir105_hrfi','rgb_geocolour'):
               print('LAYER_TOKEN',name,'in_caps',('mtg_fd:'+name).encode() in caps,flush=True)
           now=datetime.datetime.now(datetime.timezone.utc)
           times=[None,
               (now-datetime.timedelta(minutes=20)).replace(minute=(now.minute//10)*10,second=0,microsecond=0).isoformat().replace('+00:00','Z')]
-          for name in ('rgb_truecolour','ir105_hrfi','rgb_cloudphase','rgb_snow','h40b','rgb_geocolour'):
+          for name in ('rgb_truecolour','ir105_hrfi','rgb_geocolour'):
               for time_value in times:
                   p={'service':'WMS','version':'1.1.1','request':'GetMap','layers':'mtg_fd:'+name,'styles':'',
                      'format':'image/png','transparent':'true','srs':'EPSG:4326','bbox':'7.2,38.2,10.8,41.8','width':'48','height':'48'}

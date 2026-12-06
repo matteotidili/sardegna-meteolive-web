@@ -139,20 +139,25 @@ export default function Home() {
   const aromeCompleteQ = useAromeComplete(true);
   const arome = aromeCompleteQ.data;
   const rain48Q = useRain48();
-  const satProduct = anim.startsWith("sat-") ? anim.slice(4) : null;
+  const requestedSatProduct = anim.startsWith("sat-") ? anim.slice(4) : null;
+  const supportedSatellites = useMemo(() => new Set(SAT_OPTIONS.map(({ key }) => key)), []);
+  const satProduct = requestedSatProduct && supportedSatellites.has(requestedSatProduct) ? requestedSatProduct : null;
   const [satellites, setSatellites] = usePersistentState<string[]>("satellite-stack", []);
   const [satelliteOpacity, setSatelliteOpacity] = usePersistentState<Record<string, number>>("satellite-opacity", {});
   const activeSatellites = useMemo(() => {
-    const allowed = new Set(SAT_OPTIONS.map(({ key }) => key));
+    const allowed = supportedSatellites;
     const saved = satellites.filter((key) => allowed.has(key));
     return saved.length ? saved : satProduct && allowed.has(satProduct) ? [satProduct] : [];
-  }, [satellites, satProduct]);
+  }, [satellites, satProduct, supportedSatellites]);
   const satQ = useSatelliteStack(activeSatellites, !!satProduct);
+  useEffect(() => {
+    if (requestedSatProduct && !satProduct) setAnim("none");
+  }, [requestedSatProduct, satProduct, setAnim]);
   const toggleSatellite = (key: string) => {
     const selected = satProduct ? activeSatellites : [];
     const next = selected.includes(key) ? selected.filter((k) => k !== key) : [...selected, key];
     setSatellites(next);
-    if (!selected.includes(key) && next.length > 1 && satelliteOpacity[key] === undefined) setSatelliteOpacity({ ...satelliteOpacity, [key]: ["rdt", "li", "preciprate"].includes(key) ? 1 : 0.5 });
+    if (!selected.includes(key) && next.length > 1 && satelliteOpacity[key] === undefined) setSatelliteOpacity({ ...satelliteOpacity, [key]: key === "rdt" ? 1 : 0.5 });
     setAnim(next.length ? `sat-${next[0]}` : "none");
     setPlaying(false);
   };
@@ -632,9 +637,7 @@ export default function Home() {
     />
   ) : satProduct && (satQ.isError || satQ.isLoading) ? (
     <div className="pointer-events-auto rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-xs text-slate-300" data-testid="satellite-status">
-      {satQ.isLoading ? "Verifica dei frame EUMETSAT disponibili…" : satProduct === "li"
-        ? "MTG Lightning Imager: nessun frame con attività nelle ultime 2 ore, oppure archivio non disponibile. Nessuna immagine mostrata."
-        : "EUMETSAT: catalogo al momento indisponibile."}
+      {satQ.isLoading ? "Verifica dei frame EUMETSAT disponibili…" : "EUMETSAT: catalogo al momento indisponibile."}
       {shownSat && <div>In vista {shownSat.label} · {fmtTime(shownSat.time)}</div>}
     </div>
   ) : radarProduct ? (

@@ -798,10 +798,6 @@ const SAT: Record<string, [string, string, string, string, number, boolean]> = {
   truecolour: ["mtg_fd:rgb_truecolour", "MTG FCI True Colour RGB", "© EUMETSAT · MTG FCI True Colour RGB", "image/jpeg", 10, true],
   ir105: ["mtg_fd:ir105_hrfi", "MTG FCI IR10.5 µm HRFI", "© EUMETSAT · MTG FCI HRFI IR10.5 µm", "image/jpeg", 10, false],
   vis06: ["mtg_fd:vis06_hrfi", "MTG FCI VIS0.6 µm HRFI", "© EUMETSAT · MTG FCI HRFI VIS0.6 µm", "image/jpeg", 10, true],
-  cloudphase: ["mtg_fd:rgb_cloudphase", "MTG Cloud Phase RGB", "© EUMETSAT · MTG FCI Cloud Phase RGB", "image/jpeg", 10, true],
-  snowfog: ["mtg_fd:rgb_snow", "MTG Day Snow Fog RGB", "© EUMETSAT · MTG Day Snow Fog RGB", "image/jpeg", 10, true],
-  preciprate: ["mtg_fd:h40b", "H SAF H40B Precipitation Rate", "© EUMETSAT / H SAF · H40B", "image/png", 10, false],
-  li: ["mtg_fd:li_afa", "MTG LI · Area dei lampi (AFA)", "© EUMETSAT · MTG LI Accumulated Flash Area", "image/png", 5, false],
 };
 
 export function satelliteTimes(text: string, retentionMinutes: number, _stepMinutes: number): { frames: string[] } {
@@ -869,26 +865,6 @@ function satelliteTimeDimension(xml: Document, layer: string): Element | null {
     current = current.parentElement;
   }
   return null;
-}
-
-const LI_AFA_WMS = "https://view.eumetsat.int/geoserver/mtg_fd/li_afa/ows";
-
-async function getLightningAfa(_signal?: AbortSignal): Promise<SatelliteFrames> {
-  // Empty transparent maps are valid observations, not missing frames.
-  const xml = await getEumetCapabilities();
-  const dimension = satelliteTimeDimension(xml, "mtg_fd:li_afa");
-  const interval = dimension?.textContent?.trim().split("/") ?? [];
-  const latest = dimension?.getAttribute("default") ?? interval[1];
-  const end = Date.parse(latest ?? ""), start = Date.parse(interval[0] ?? "");
-  if (!Number.isFinite(end) || interval[2] !== "PT5M") throw new Error("Catalogo temporale LI AFA non valido");
-  const step = 5 * 60_000;
-  const frames = Array.from({ length: 25 }, (_, i) => end - (24 - i) * step)
-    .filter((time) => !Number.isFinite(start) || time >= start)
-    .map((time) => new Date(time).toISOString());
-  return { product: "li", label: "MTG LI · Area dei lampi (AFA)", layer: "li_afa",
-    attribution: "© EUMETSAT · MTG LI Accumulated Flash Area", format: "image/png",
-    step_minutes: 5, wms_url: LI_AFA_WMS, bounds: satelliteDomain(xml, "li_afa"),
-    frames, latest: new Date(end).toISOString(), daytime_only: false };
 }
 
 async function getRgbSatellite(product: string, _signal?: AbortSignal): Promise<SatelliteFrames> {
@@ -977,7 +953,6 @@ export async function getSatellite(product: string, signal?: AbortSignal): Promi
   if (product === "eview" || product === "airmass") return getMsgRgbSatellite(product, signal);
   if (product === "rdt") return getRdtSatellite(signal);
   if (product === "truecolour" || product === "cloudtype") return getRgbSatellite(product, signal);
-  if (product === "li") return getLightningAfa(signal);
   const def = SAT[product];
   if (!def) throw new Error("Prodotto satellitare non supportato");
   const [layer, label, attribution, format, step, day] = def;
