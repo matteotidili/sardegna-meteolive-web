@@ -73,8 +73,7 @@ async function scenario(name, viewport, mobile) {
   const frameReady = (arg) => {
     const labelText = document.querySelector('[data-testid="timeline-current-label"]')?.textContent ?? "";
     const frames = [...document.querySelectorAll("img.leaflet-image-layer")];
-    return labelText === arg.time && frames.length === 1 && frames[0].complete
-      && frames[0].naturalWidth >= 2048 && frames[0].getAttribute("src") === arg.src;
+    return labelText === arg.time && frames.length === 1 && frames[0].complete && frames[0].naturalWidth >= 2048;
   };
   const firstMapTime = maps[0]?.searchParams.get("time");
   const firstArchiveUrl = archiveResponses[0]?.url ?? null;
@@ -101,6 +100,8 @@ async function scenario(name, viewport, mobile) {
     name + ": il ritorno al frame già decodificato non deve inviare una nuova GetMap");
   if (firstArchiveUrl) assert.equal(archiveResponses.filter((entry) => entry.url === firstArchiveUrl).length, firstArchiveRequestCount,
     name + ": il ritorno al frame già decodificato non deve richiedere di nuovo il frame all’archivio");
+  assert.match(await page.locator("img.leaflet-image-layer").last().getAttribute("src") || "", /^blob:/,
+    name + ": il frame riutilizzato deve provenire dalla cache decodificata");
 
   await slider.press("ArrowLeft");
   await page.waitForFunction((arg) => {
