@@ -207,9 +207,31 @@ async function scenario(name, viewport, mobile) {
   await context.close();
 }
 
+async function rasterFallbackScenario() {
+  const context = await browser.newContext({ viewport: { width: 1100, height: 675 } });
+  await context.route("https://tiles.openfreemap.org/**", (route) => route.abort());
+  const page = await context.newPage();
+  await page.goto(url + "?radar-smoke=fallback-" + Date.now(), { waitUntil: "domcontentloaded", timeout: 60000 });
+  await page.getByTestId("app-root").waitFor({ timeout: 30000 });
+  await page.waitForFunction(() => [...document.querySelectorAll("img.leaflet-tile")]
+    .some((image) => image.src.includes("arcgisonline.com")), undefined, { timeout: 30000 });
+  await page.waitForFunction(() => document.querySelectorAll(".stn").length > 0, undefined, { timeout: 30000 });
+  const mapState = await page.evaluate(() => ({
+    rasterTiles: [...document.querySelectorAll("img.leaflet-tile")]
+      .filter((image) => image.src.includes("arcgisonline.com") && image.complete && image.naturalWidth > 0).length,
+    stationMarkers: document.querySelectorAll(".stn").length,
+    attribution: document.querySelector(".leaflet-control-attribution")?.textContent ?? "",
+  }));
+  assert.ok(mapState.rasterTiles > 0, "il raster Esri deve restare visibile se OpenFreeMap non risponde");
+  assert.ok(mapState.attribution.includes("Esri"), "l’attribuzione del raster di ripiego deve rimanere visibile");
+  console.log("RASTER FALLBACK OK", JSON.stringify(mapState));
+  await context.close();
+}
+
 try {
   await scenario("desktop", { width: 1440, height: 900 }, false);
   await scenario("mobile", { width: 390, height: 844 }, true);
+  await rasterFallbackScenario();
   console.log("SMOKE RADAR OK");
 } finally {
   await browser.close();

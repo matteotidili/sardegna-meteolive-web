@@ -291,6 +291,7 @@ export default function MapView(props: Props) {
         baseAttributionRef.current = VECTOR_BASE_ATTR;
         m.attributionControl.addAttribution(VECTOR_BASE_ATTR);
         const gl = layer.getMaplibreMap();
+        let vectorLoaded = false;
         gl.once("load", () => {
           if (!m.hasLayer(layer) || gl.getSource("meteo-terrain")) return;
           gl.addSource("meteo-terrain", {
@@ -303,10 +304,15 @@ export default function MapView(props: Props) {
             id: "meteo-hillshade", type: "hillshade", source: "meteo-terrain",
             paint: HILLSHADE_PAINT,
           }, before);
+          vectorLoaded = true;
           fallback.remove();
         });
         gl.on("error", (event) => {
-          if (!cancelled) console.warn("Cartografia vettoriale OpenFreeMap", event.error?.message ?? event);
+          if (cancelled) return;
+          console.warn("Cartografia vettoriale OpenFreeMap", event.error?.message ?? event);
+          // Keep the raster underneath the vector layer if its style or tiles
+          // fail after the first frame; weather overlays remain in their panes.
+          if (vectorLoaded && !m.hasLayer(fallback)) fallback.addTo(m);
         });
       }).catch((error: unknown) => {
         if (!cancelled) console.warn("Cartografia vettoriale non disponibile; mantengo la mappa raster", error);
