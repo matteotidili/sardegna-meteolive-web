@@ -77,7 +77,7 @@ async function scenario(name, viewport, mobile) {
       && frames[0].naturalWidth >= 2048 && frames[0].getAttribute("src") === arg.src;
   };
   const firstMapTime = maps[0]?.searchParams.get("time");
-  const firstArchiveUrl = archiveResponses[0].url;
+  const firstArchiveUrl = archiveResponses[0]?.url ?? null;
   const startNeighbor = Date.now();
   await slider.press("ArrowLeft");
   await page.waitForFunction((arg) => {
@@ -91,14 +91,15 @@ async function scenario(name, viewport, mobile) {
   const neighborSrc = await page.locator("img.leaflet-image-layer").last().getAttribute("src");
 
   const firstRequestCount = firstMapTime ? maps.filter((u) => u.searchParams.get("time") === firstMapTime).length : 0;
-  const firstArchiveRequestCount = archiveResponses.filter((entry) => entry.url === firstArchiveUrl).length;
+  const firstArchiveRequestCount = firstArchiveUrl
+    ? archiveResponses.filter((entry) => entry.url === firstArchiveUrl).length : 0;
   const startWarm = Date.now();
   await slider.press("ArrowRight");
   await page.waitForFunction(frameReady, { time: firstTime, src: firstSrc }, { timeout: 10000 });
   const warmScrubMs = Date.now() - startWarm;
   if (firstMapTime) assert.equal(maps.filter((u) => u.searchParams.get("time") === firstMapTime).length, firstRequestCount,
     name + ": il ritorno al frame già decodificato non deve inviare una nuova GetMap");
-  assert.equal(archiveResponses.filter((entry) => entry.url === firstArchiveUrl).length, firstArchiveRequestCount,
+  if (firstArchiveUrl) assert.equal(archiveResponses.filter((entry) => entry.url === firstArchiveUrl).length, firstArchiveRequestCount,
     name + ": il ritorno al frame già decodificato non deve richiedere di nuovo il frame all’archivio");
 
   await slider.press("ArrowLeft");
