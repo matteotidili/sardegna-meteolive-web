@@ -173,11 +173,77 @@ async function scenario(name, viewport, mobile) {
   // Richiudiamo il pannello affinché non intercetti i controlli della mappa.
   await page.getByTestId("radar-point-close").click();
   if (!mobile) await page.setViewportSize({ width: 1100, height: 675 });
+  const switchTo3DAt = Date.now();
+  const resourceStart = await page.evaluate(() => performance.now());
   await page.getByTestId("map-mode-toggle").click();
   const canvas3D = page.getByTestId("map-canvas-3d");
   await canvas3D.waitFor({ timeout: 25000 });
+  await page.waitForFunction(() => !!document.querySelector('[data-testid="map-canvas-3d"] .maplibregl-canvas'), undefined, { timeout: 25000 });
   const b3 = await canvas3D.boundingBox();
   assert(b3 && b3.width > 150 && b3.height > 100);
+  const ready3DAt = Date.now();
+  const gesturePoint = await page.evaluate(() => {
+    const container = document.querySelector('[data-testid="map-canvas-3d"]');
+    if (!container) throw new Error("Contenitore 3D non trovato");
+    const rect = container.getBoundingClientRect();
+    const blocked = ".maplibregl-marker, .leaflet-marker-icon, .leaflet-control, aside, button, [role=dialog], [data-testid=radar-point-panel]";
+    for (let y = 0.3; y <= 0.7; y += 0.08) for (let x = 0.28; x <= 0.72; x += 0.08) {
+      const px = rect.left + rect.width * x, py = rect.top + rect.height * y;
+      const target = document.elementFromPoint(px, py);
+      if (target && container.contains(target) && !target.closest(blocked)) return { x: px, y: py };
+    }
+    throw new Error("Nessun punto libero per il benchmark 3D");
+  });
+  await page.evaluate(() => {
+    window.__map3dFrameTimes = [];
+    window.__map3dFrameCollect = true;
+    let previous = null;
+    const sample = (time) => {
+      if (!window.__map3dFrameCollect) return;
+      if (previous !== null) window.__map3dFrameTimes.push(time - previous);
+      previous = time;
+      requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+  await page.mouse.move(gesturePoint.x, gesturePoint.y);
+  for (let i = 0; i < 6; i++) {
+    await page.mouse.wheel(0, i % 2 ? 105 : -105);
+    await page.waitForTimeout(180);
+  }
+  await page.mouse.move(gesturePoint.x, gesturePoint.y);
+  await page.mouse.down();
+  await page.mouse.move(gesturePoint.x + 54, gesturePoint.y + 32, { steps: 8 });
+  await page.mouse.up();
+  await page.mouse.move(gesturePoint.x, gesturePoint.y, { buttons: ["right"] });
+  await page.mouse.down("right");
+  await page.mouse.move(gesturePoint.x + 35, gesturePoint.y - 20, { steps: 6 });
+  await page.mouse.up("right");
+  await page.waitForTimeout(200);
+  const navigation3D = await page.evaluate(({ resourceStart, readyMs }) => {
+    window.__map3dFrameCollect = false;
+    const samples = window.__map3dFrameTimes ?? [];
+    const sorted = [...samples].sort((a, b) => a - b);
+    const percentile = (p) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * p))] : null;
+    const resources = performance.getEntriesByType("resource").filter((entry) => entry.startTime >= resourceStart).map((entry) => entry.name);
+    const memory = performance.memory?.usedJSHeapSize ?? null;
+    const missed = samples.reduce((sum, dt) => sum + Math.max(0, Math.round(dt / (1000 / 60)) - 1), 0);
+    return {
+      startup_ms: readyMs,
+      raf_samples: samples.length,
+      mean_fps: samples.length ? Math.round(1000 / (samples.reduce((a, b) => a + b, 0) / samples.length) * 10) / 10 : null,
+      frame_ms_p50: percentile(0.5), frame_ms_p95: percentile(0.95), frame_ms_max: sorted.at(-1) ?? null,
+      estimated_missed_frames: missed,
+      long_frame_ratio: samples.length ? Math.round(1000 * samples.filter((dt) => dt > 33.3).length / samples.length) / 1000 : null,
+      dom_station_badges: document.querySelectorAll('[data-testid="map-canvas-3d"] .stn').length,
+      maplibre_markers: document.querySelectorAll('[data-testid="map-canvas-3d"] .maplibregl-marker').length,
+      used_heap_bytes: memory,
+      openfreemap_resources: resources.filter((name) => name.includes("tiles.openfreemap.org/")).length,
+      mapterhorn_resources: resources.filter((name) => name.includes("tiles.mapterhorn.com/") && !name.endsWith("/tilejson.json")).length,
+    };
+  }, { resourceStart, readyMs: ready3DAt - switchTo3DAt });
+  assert.ok(navigation3D.raf_samples >= 30, "Il benchmark deve raccogliere frame effettivi durante le interazioni 3D");
+  console.log("MAP 3D NAVIGATION", name, JSON.stringify(navigation3D));
   try {
     await waitForFrame(65000);
   } catch (error) {
