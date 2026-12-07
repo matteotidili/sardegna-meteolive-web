@@ -60,7 +60,8 @@ async function scenario(name, viewport, mobile) {
   const firstSrc = await firstFrame.getAttribute("src");
   assert.match(firstSrc || "", /^blob:/, name + ": il raster preparato deve essere visualizzato");
   assert.equal(await page.locator("img.leaflet-image-layer").count(), 1, name + ": deve restare un solo overlay satellitare");
-  assert.ok(archiveResponses.length >= 1, name + ": il frame deve passare dall’archivio Cloudflare");
+  assert.ok(archiveResponses.length >= 1 || maps.length >= 1,
+    name + ": il frame deve essere richiesto all’archivio Cloudflare oppure al WMS di ripiego per i bounds non archiviati");
   const archiveHit = archiveResponses.some((response) => response.status >= 200 && response.status < 300);
   const directFallback = maps.length > 0 && maps.every((u) => u.searchParams.get("width") === "2048");
   assert.ok(archiveHit || directFallback,
