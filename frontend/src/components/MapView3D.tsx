@@ -1,0 +1,683 @@
+import { webcamLink, type Webcam } from "@/lib/webcams";
+import { useEffect, useRef } from "react";
+import { satelliteBoundsArea, satelliteMinZoom } from "@/lib/satelliteView";
+import maplibregl from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+import { BASEMAPS, type Basemap, type MapViewState } from "@/components/MapView";
+import { BOUNDARY_HALO, BOUNDARY_LINE, MUNICIPAL_LINE, MUNICIPAL_MIN_ZOOM, SUBREGION_LABEL_MIN_ZOOM, SUBREGION_LINE, labelPoints, loadBoundaries, loadMunicipalities, loadSubregions } from "@/lib/boundaries";
+import type { AlertWarning, FireDetection, Station, Stroke } from "@/lib/types";
+import { colorFor, freshnessFor, slug, stationMarkerTitle, stationMarkerValue, valueOf, type ParamDef } from "@/lib/meteo";
+import { dpcTilePng } from "@/lib/dpcRadar";
+import type { RadarPoint } from "@/lib/radarPoint";
+import { Radar3D } from "@/lib/radar3d";
+import { mercatorImage } from "@/lib/mercator";
+import { preloadOverlayImage } from "@/lib/overlayImage";
+import { declutterMarineVectors, marineArrowFeatures } from "@/lib/marineVectors";
+import { lightningColor } from "@/lib/lightning";
+import { fetchHydroHistory, hydroColor, hydroPopupHtml, type HydroStation } from "@/lib/hydro";
+import { stationMarkerTextColor } from "@/lib/stationMarkerStyle";
+import { DEFAULT_CENTER, DEFAULT_ZOOM, MEDITERRANEAN_BOUNDS, mapControls, mapFitPadding } from "@/lib/mapControls";
+import { OPERA_TILE_BASE, operaStamp } from "@/lib/clientData";
+
+/*
+ * 3D view (MapLibre GL + Mapterhorn terrain). MapLibre zoom = Leaflet zoom − 1 (512 px tiles).
+ * Same data and rules as 2D: badges always shown, radar decoded, AROME warped, satellites in EPSG:3857.
+ * Wind streamlines are 2D-only.
+ */
+let protocolReady = false;
+let overlayImageSequence = 0;
+const overlayImages = new Map<string, HTMLImageElement>();
+function ensureProtocol() {
+  if (protocolReady) return;
+  protocolReady = true;
+  maplibregl.addProtocol("dpc", async (params, abort) => {
+    const m = params.url.match(/^dpc:\/\/(\w+)\/([^/]+)\/(\d+)\/(\d+)\/(\d+)$/);
+    if (!m) throw new Error("bad dpc url");
+    const data = await dpcTilePng(m[1], decodeURIComponent(m[2]), +m[3], +m[4], +m[5], abort.signal);
+    return { data };
+  });
+  maplibregl.addProtocol("meteo-overlay", async (params, abort) => {
+    abort.signal.throwIfAborted();
+    const image = overlayImages.get(params.url);
+    if (!image) throw new DOMException("Immagine della mappa annullata", "AbortError");
+    overlayImages.delete(params.url);
+    return { data: image };
+  });
+}
+
+const tiles = (u: string) => (u.includes("{s}") ? ["a", "b", "c", "d"].map((s) => u.replace("{s}", s)) : [u]).map((t) => t.replace("{r}", ""));
+const ALERT_COLORS: Record<number, string> = { 2: "#EAB308", 3: "#F97316", 4: "#DC2626" };
+const FRESH_PRIORITY = { fresh: 0, stale: 1, historic: 2, unavailable: 3 } as const;
+const NET_PRIORITY: Record<string, number> = { "aeronautica-militare": 0, "dpcn-sardegna": 1, ecowitt: 2, meteonetwork: 3, cedoc: 4 };
+const EMPTY = { type: "FeatureCollection" as const, features: [] as GeoJSON.Feature[] };
+const EMPTY_OVERLAY = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+interface Props {
+  satelliteBounds: [number, number][] | null;
+  onUnavailable: () => void;
+  basemap: Basemap;
+  stations: Station[];
+  param: ParamDef;
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+  radar: { product: string; time: string } | null;
+  radarPoint: RadarPoint | null;
+  onRadarPoint: (point: RadarPoint) => void;
+  overlay: { url: string; bounds: [number, number][]; warp: boolean; attribution: string; group?: string; detail?: { url: string; bounds: [number, number][] } } | null;
+  marineVectors: GeoJSON.FeatureCollection | null;
+  opacity: number;
+  onLayerReady: (key: string) => void;
+  fires: FireDetection[] | null;
+  alerts: AlertWarning[] | null;
+  webcams: Webcam[];
+  hydrometers: HydroStation[] | null;
+  strokes: Stroke[] | null;
+  initialView: MapViewState;
+  onViewChange: (v: MapViewState) => void;
+  onBounds: (b: [number, number, number, number]) => void;
+  flyTo: { lat: number; lon: number; seq: number } | null;
+  boundaries: boolean;
+  subregions: boolean;
+  municipalities: boolean;
+}
+
+export default function MapView3D(props: Props) {
+  const el = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const readyRef = useRef(false);
+  const subLabelsRef = useRef<maplibregl.Marker[]>([]);
+  const webcamsRef = useRef<maplibregl.Marker[]>([]);
+  const markersRef = useRef(new Map<string, { marker: maplibregl.Marker; signature: string; rank: number }>());
+  const radarRef = useRef<Radar3D | null>(null);
+  const radarPointRef = useRef<maplibregl.Marker | null>(null);
+  const tokenRef = useRef(0);
+  const overlayLoadRef = useRef<AbortController | null>(null);
+  const overlayWatchRef = useRef<(() => void) | null>(null);
+  const overlayGroupRef = useRef<string | null>(null);
+  const overlayFrontRef = useRef<"overlay" | "overlay-next" | null>(null);
+  const overlayFrontBoundsRef = useRef<[number, number][] | null>(null);
+  const detailFrontRef = useRef<"overlay-detail" | "overlay-detail-next" | null>(null);
+  const detailFrontUrlRef = useRef<string | null>(null);
+  const satelliteBaseReadyUrlRef = useRef<string | null>(null);
+  const detailLoadRef = useRef<AbortController | null>(null);
+  const detailWatchRef = useRef<(() => void) | null>(null);
+  const detailTokenRef = useRef(0);
+  const marineRafRef = useRef(0);
+  const cb = useRef(props);
+  cb.current = props;
+
+  useEffect(() => {
+    if (!el.current) return;
+    ensureProtocol();
+    const b = BASEMAPS[props.basemap];
+    let m: maplibregl.Map;
+    try {
+      m = new maplibregl.Map({
+      container: el.current,
+      center: [props.initialView.center[1], props.initialView.center[0]],
+      zoom: props.initialView.zoom - 1, minZoom: 2, maxZoom: 18, pitch: 62, bearing: -12, maxPitch: 75,
+      attributionControl: { compact: true },
+      style: {
+        version: 8,
+        sources: {
+          base: { type: "raster", tiles: tiles(b.url), tileSize: 256, attribution: b.attr, maxzoom: 19 },
+          ...(b.labels ? { labels: { type: "raster" as const, tiles: tiles(b.labels), tileSize: 256, maxzoom: 19 } } : {}),
+          terrain: { type: "raster-dem", url: "https://tiles.mapterhorn.com/tilejson.json" },
+          hill: { type: "raster-dem", url: "https://tiles.mapterhorn.com/tilejson.json" },
+        },
+        layers: [
+          { id: "base", type: "raster", source: "base" },
+          { id: "hillshade", type: "hillshade", source: "hill", paint: { "hillshade-exaggeration": 0.68, "hillshade-shadow-color": "#111820", "hillshade-highlight-color": "#f4f6ef", "hillshade-illumination-direction": 315, "hillshade-illumination-anchor": "viewport" } },
+          ...(b.labels ? [{ id: "labels", type: "raster" as const, source: "labels" }] : []),
+        ],
+      },
+      });
+    } catch {
+      // Keep the regional map usable on browsers/devices without WebGL.
+      cb.current.onUnavailable();
+      return;
+    }
+    mapRef.current = m;
+    m.on("load", () => {
+      readyRef.current = true;
+      // terrain only after load: an easing frame before the DEM exists crashes MapLibre's elevation lookup
+      m.setTerrain({ source: "terrain", exaggeration: 1.6 });
+      for (const id of ["overlay", "overlay-next"]) {
+        m.addSource(id, { type: "image", url: EMPTY_OVERLAY, coordinates: [[0, 1], [1, 1], [1, 0], [0, 0]] });
+        m.addLayer({ id, type: "raster", source: id, paint: { "raster-opacity": 0, "raster-fade-duration": 0, "raster-resampling": "linear" } }, b.labels ? "labels" : undefined);
+        m.setPaintProperty(id, "raster-opacity-transition", { duration: 0 });
+      }
+      for (const id of ["overlay-detail", "overlay-detail-next"]) {
+        m.addSource(id, { type: "image", url: EMPTY_OVERLAY, coordinates: [[0, 1], [1, 1], [1, 0], [0, 0]] });
+        m.addLayer({ id, type: "raster", source: id, paint: { "raster-opacity": 0, "raster-fade-duration": 0, "raster-resampling": "linear" } }, b.labels ? "labels" : undefined);
+        m.setPaintProperty(id, "raster-opacity-transition", { duration: 0 });
+      }
+      m.addSource("marine-vectors", { type: "geojson", data: EMPTY });
+      m.addLayer({ id: "marine-vector-casing", type: "line", source: "marine-vectors",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#0B0F17", "line-width": 3.5, "line-opacity": 0.85 } }, b.labels ? "labels" : undefined);
+      m.addLayer({ id: "marine-vector-lines", type: "line", source: "marine-vectors",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#F8FAFC", "line-width": 1.5, "line-opacity": 0.95 } }, b.labels ? "labels" : undefined);
+      radarRef.current = new Radar3D(m, (r) => {
+        const opera = r.product === "OPERA";
+        const tile = opera ? `${OPERA_TILE_BASE}${operaStamp(r.time)}/{z}/{x}/{y}.png`
+          : `dpc://${r.product}/${encodeURIComponent(r.time)}/{z}/{x}/{y}`;
+        // Inline TileJSON avoids MapLibre deferring metadata to a separate animation frame.
+        const url = `data:application/json,${encodeURIComponent(JSON.stringify({ tilejson: "3.0.0", tiles: [tile] }))}`;
+        return { type: "raster", url, tileSize: 256, maxzoom: 7, bounds: opera ? [-15, 30, 28, 55] : [5, 35, 20, 48],
+          attribution: opera ? "EUMETNET OPERA NIMBUS · CC BY 4.0" : "Radar © Dipartimento della Protezione Civile" };
+      }, (key) => cb.current.onLayerReady(key));
+      m.addSource("municipal", { type: "geojson", data: EMPTY });
+      m.addLayer({ id: "municipal-line", type: "line", source: "municipal", minzoom: MUNICIPAL_MIN_ZOOM - 1, paint: { "line-color": MUNICIPAL_LINE.color, "line-width": MUNICIPAL_LINE.weight, "line-opacity": MUNICIPAL_LINE.opacity } });
+      m.addSource("subregions", { type: "geojson", data: EMPTY });
+      m.addLayer({ id: "subregions-line", type: "line", source: "subregions", paint: { "line-color": SUBREGION_LINE.color, "line-width": 2.4, "line-opacity": SUBREGION_LINE.opacity, "line-dasharray": [3, 2] } });
+      m.addSource("bounds", { type: "geojson", data: EMPTY });
+      m.addLayer({ id: "bounds-halo", type: "line", source: "bounds", paint: { "line-color": BOUNDARY_HALO.color, "line-width": BOUNDARY_HALO.weight, "line-opacity": BOUNDARY_HALO.opacity } });
+      m.addLayer({ id: "bounds-line", type: "line", source: "bounds", paint: { "line-color": BOUNDARY_LINE.color, "line-width": BOUNDARY_LINE.weight, "line-opacity": BOUNDARY_LINE.opacity } });
+      m.addSource("alerts", { type: "geojson", data: EMPTY });
+      m.addLayer({ id: "alerts-fill", type: "fill", source: "alerts", paint: { "fill-color": ["get", "c"], "fill-opacity": 0.14 } });
+      m.addLayer({ id: "alerts-line", type: "line", source: "alerts", paint: { "line-color": ["get", "c"], "line-width": 2 } });
+      m.addSource("fires", { type: "geojson", data: EMPTY });
+      m.addLayer({ id: "fires", type: "circle", source: "fires", paint: { "circle-radius": 6, "circle-color": "#F97316", "circle-stroke-color": "#FEF3C7", "circle-stroke-width": 2 } });
+      m.addSource("strokes", { type: "geojson", data: EMPTY });
+      m.addLayer({ id: "strokes", type: "circle", source: "strokes", paint: { "circle-radius": ["get", "r"], "circle-color": ["get", "c"], "circle-stroke-color": "#111", "circle-stroke-width": 1 } });
+      m.addSource("hydrometers", { type: "geojson", data: EMPTY });
+      m.addLayer({ id: "hydrometers-points", type: "circle", source: "hydrometers",
+        paint: { "circle-radius": 8, "circle-color": ["get", "c"], "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 1.8, "circle-opacity": 0.96 } });
+      m.on("click", "hydrometers-points", (e) => {
+        const id = String(e.features?.[0]?.properties?.id ?? "");
+        const station = cb.current.hydrometers?.find((s) => s.id === id);
+        if (!station) return;
+        const popup = new maplibregl.Popup({ closeButton: true, offset: 12, maxWidth: "360px" })
+          .setLngLat([station.lon, station.lat]).setHTML(hydroPopupHtml(station)).addTo(m);
+        void fetchHydroHistory(station.id).then((history) => {
+          if (popup.isOpen()) popup.setHTML(hydroPopupHtml(station, history));
+        }).catch(() => {
+          if (popup.isOpen()) popup.setHTML(hydroPopupHtml(station, null, true));
+        });
+      });
+      m.on("mouseenter", "hydrometers-points", () => { m.getCanvas().style.cursor = "pointer"; });
+      m.on("mouseleave", "hydrometers-points", () => { m.getCanvas().style.cursor = ""; });
+      syncAll();
+    });
+    const emit = () => {
+      const c = m.getCenter(), bb = m.getBounds(), r = (v: number) => Math.round(v * 10) / 10;
+      cb.current.onViewChange({ center: [+c.lat.toFixed(4), +c.lng.toFixed(4)], zoom: Math.round(m.getZoom() + 1) });
+      cb.current.onBounds([r(bb.getNorth()), r(bb.getEast()), r(bb.getSouth()), r(bb.getWest())]);
+      queueMarineVectors();
+    };
+    m.on("moveend", emit);
+    m.on("zoomend", () => {
+      syncStationDensity();
+      syncSubLabels();
+      const bb = m.getBounds(), r = (v: number) => Math.round(v * 10) / 10;
+      cb.current.onBounds([r(bb.getNorth()), r(bb.getEast()), r(bb.getSouth()), r(bb.getWest())]);
+    });
+    m.on("resize", queueMarineVectors);
+    m.on("click", (e) => {
+      if ((e.originalEvent.target as HTMLElement).closest(".stn")) return;
+      // Non attivare l'interrogazione radar cliccando sugli idrometri ARPAS.
+      if (m.getLayer("hydrometers-points") &&
+          m.queryRenderedFeatures(e.point, { layers: ["hydrometers-points"] }).length) return;
+      if (cb.current.radar) {
+        cb.current.onSelect(null);
+        cb.current.onRadarPoint({ lat: e.lngLat.lat, lon: e.lngLat.lng });
+      } else cb.current.onSelect(null);
+    });
+    mapControls.zoomIn = () => m.zoomIn();
+    mapControls.zoomOut = () => m.zoomOut();
+    mapControls.reset = () => { if (readyRef.current) m.flyTo({ center: [DEFAULT_CENTER[1], DEFAULT_CENTER[0]], zoom: DEFAULT_ZOOM - 1, pitch: 55, bearing: -12 }); };
+    mapControls.fitSardinia = () => mapControls.reset();
+    mapControls.fitMediterranean = () => {
+      const container = m.getContainer(), padding = mapFitPadding(container.clientWidth, container.clientHeight);
+      const [[s, w], [n, e]] = MEDITERRANEAN_BOUNDS;
+      // A flat overview keeps the whole basin in view, including on narrow screens.
+      m.fitBounds([[w, s], [e, n]], { padding, pitch: 0, bearing: 0, duration: readyRef.current ? 600 : 0 });
+    };
+    return () => {
+      readyRef.current = false;
+      ++tokenRef.current;
+      overlayLoadRef.current?.abort(); overlayLoadRef.current = null;
+      detailLoadRef.current?.abort(); detailLoadRef.current = null;
+      detailWatchRef.current?.(); detailWatchRef.current = null;
+      overlayWatchRef.current?.(); overlayWatchRef.current = null;
+      cancelAnimationFrame(marineRafRef.current); marineRafRef.current = 0;
+      radarPointRef.current?.remove(); radarPointRef.current = null;
+      radarRef.current?.destroy();
+      radarRef.current = null;
+      markersRef.current.forEach(({ marker }) => marker.remove());
+      markersRef.current.clear();
+      subLabelsRef.current.forEach((x) => x.remove());
+      subLabelsRef.current = [];
+      m.remove();
+      mapRef.current = null;
+    };
+    // basemap change remounts (key in parent)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const satelliteBoundsKey = JSON.stringify(props.satelliteBounds);
+  useEffect(() => {
+    const m = mapRef.current, bounds = props.satelliteBounds;
+    if (!m || !bounds) return;
+    const previous = { bounds: m.getMaxBounds(), minZoom: m.getMinZoom(), maxPitch: m.getMaxPitch(), pitch: m.getPitch(), bearing: m.getBearing(), rotate: m.dragRotate.isEnabled() };
+    // A flat satellite camera has no horizon beyond the finite regional raster.
+    m.stop();
+    m.setMaxPitch(0);
+    m.jumpTo({ pitch: 0, bearing: 0 });
+    m.dragRotate.disable();
+    m.touchZoomRotate.disableRotation();
+    m.setMaxBounds([[bounds[0][1], bounds[0][0]], [bounds[1][1], bounds[1][0]]]);
+    const constrain = () => {
+      const container = m.getContainer();
+      m.setMinZoom(satelliteMinZoom(bounds, container.clientWidth, container.clientHeight, 512));
+    };
+    constrain();
+    m.on("resize", constrain);
+    return () => {
+      m.off("resize", constrain);
+      if (mapRef.current !== m) return;
+      m.setMinZoom(previous.minZoom);
+      m.setMaxBounds(previous.bounds);
+      m.setMaxPitch(previous.maxPitch);
+      if (previous.rotate) m.dragRotate.enable();
+      m.touchZoomRotate.enableRotation();
+      m.jumpTo({ pitch: previous.pitch, bearing: previous.bearing });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [satelliteBoundsKey]);
+
+  function syncAll() { syncMarkers(); syncOverlay(); syncSatelliteDetail(); syncRadar(); syncRadarPoint(); syncGeo(); syncHydro(); syncWebcams(); syncBounds(); syncSubregions(); syncMunicipal(); syncMarineVectors(); }
+
+  function queueMarineVectors() {
+    if (marineRafRef.current) return;
+    marineRafRef.current = requestAnimationFrame(() => { marineRafRef.current = 0; syncMarineVectors(); });
+  }
+
+  function syncMarineVectors() {
+    const m = mapRef.current;
+    if (!m || !readyRef.current) return;
+    const source = m.getSource("marine-vectors") as maplibregl.GeoJSONSource | undefined;
+    if (!source) return;
+    const bounds = m.getBounds();
+    const container = m.getContainer();
+    const arrows = declutterMarineVectors(cb.current.marineVectors,
+      [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()],
+      (center) => {
+        const p = m.project(center);
+        return p.x >= -16 && p.x <= container.clientWidth + 16 && p.y >= -16 && p.y <= container.clientHeight + 16 ? p : null;
+      });
+    source.setData(marineArrowFeatures(arrows,
+      (p) => m.project(p), (p) => { const c = m.unproject([p.x, p.y]); return [c.lng, c.lat]; }));
+  }
+
+  function setVis(ids: string[], on: boolean) {
+    const m = mapRef.current;
+    if (!m) return;
+    ids.forEach((id) => m.getLayer(id) && m.setLayoutProperty(id, "visibility", on ? "visible" : "none"));
+  }
+
+  function syncSubregions() {
+    const m = mapRef.current;
+    if (!m || !readyRef.current) return;
+    setVis(["subregions-line"], cb.current.subregions);
+    syncSubLabels();
+    if (cb.current.subregions && !subLabelsRef.current.length) loadSubregions().then((fc) => {
+      if (mapRef.current !== m || !readyRef.current || subLabelsRef.current.length) return;
+      (m.getSource("subregions") as maplibregl.GeoJSONSource | undefined)?.setData(fc);
+      // HTML labels (no glyph server needed), same look as 2D
+      subLabelsRef.current = labelPoints(fc).features.map((f) => {
+        const div = document.createElement("div");
+        div.className = "subregions-label subregions-label-3d";
+        div.textContent = String((f.properties as { nome?: string })?.nome ?? "");
+        return new maplibregl.Marker({ element: div }).setLngLat((f.geometry as GeoJSON.Point).coordinates as [number, number]);
+      });
+      syncSubLabels();
+    }).catch((e) => console.warn("Subregioni storiche", e));
+  }
+
+  function syncSubLabels() {
+    const m = mapRef.current;
+    if (!m) return;
+    const show = cb.current.subregions && m.getZoom() >= SUBREGION_LABEL_MIN_ZOOM; // same 3D threshold as the original app
+    subLabelsRef.current.forEach((mk) => (show ? mk.addTo(m) : mk.remove()));
+  }
+
+  function syncMunicipal() {
+    const m = mapRef.current;
+    if (!m || !readyRef.current) return;
+    setVis(["municipal-line"], cb.current.municipalities);
+    if (cb.current.municipalities) loadMunicipalities().then((fc) => {
+      if (mapRef.current === m && readyRef.current) (m.getSource("municipal") as maplibregl.GeoJSONSource | undefined)?.setData(fc);
+    }).catch((e) => console.warn("Confini comunali", e));
+  }
+
+  function syncBounds() {
+    const m = mapRef.current;
+    if (!m || !readyRef.current) return;
+    const vis = cb.current.boundaries ? "visible" : "none";
+    m.setLayoutProperty("bounds-halo", "visibility", vis);
+    m.setLayoutProperty("bounds-line", "visibility", vis);
+    if (cb.current.boundaries) loadBoundaries().then((fc) => {
+      if (mapRef.current === m && readyRef.current) (m.getSource("bounds") as maplibregl.GeoJSONSource | undefined)?.setData(fc);
+    }).catch((e) => console.warn(e));
+  }
+
+  function syncMarkers() {
+    const m = mapRef.current;
+    if (!m) return;
+    const p = cb.current.param, sel = cb.current.selectedId;
+    const items = cb.current.stations
+      .map((s) => ({ s, v: valueOf(s, p), f: freshnessFor(s, p) }))
+      .filter((x) => x.v !== null && x.f !== "unavailable")
+      .sort((a, b) => (b.s.id === sel ? 1 : 0) - (a.s.id === sel ? 1 : 0) || FRESH_PRIORITY[a.f] - FRESH_PRIORITY[b.f] ||
+        (NET_PRIORITY[a.s.network] ?? 9) - (NET_PRIORITY[b.s.network] ?? 9));
+    const active = new Set(items.map(({ s }) => s.id));
+    for (const [id, entry] of markersRef.current) {
+      if (active.has(id)) continue;
+      entry.marker.remove();
+      markersRef.current.delete(id);
+    }
+    items.forEach(({ s, v, f }, rank) => {
+      const color = v === null ? "#64748B" : colorFor(p, v);
+      const textColor = stationMarkerTextColor(color);
+      const text = stationMarkerValue(s, p, v);
+      const title = stationMarkerTitle(s, p, v);
+      const selectedClass = s.id === sel ? " stn-sel" : "";
+      const signature = `${text}|${color}|${textColor}|${f}|${selectedClass}|${title}|${s.lat}|${s.lon}`;
+      const current = markersRef.current.get(s.id);
+      if (current) {
+        if (current.signature !== signature) {
+          const div = current.marker.getElement();
+          div.className = `stn stn-${f}${selectedClass}`;
+          div.style.setProperty("--c", color);
+          div.style.color = textColor;
+          div.dataset.testid = `station-marker-${slug(s.id)}`;
+          div.title = title;
+          div.textContent = text;
+          current.signature = signature;
+        }
+        if (current.rank !== rank) {
+          current.marker.getElement().style.zIndex = String(items.length - rank);
+          current.rank = rank;
+        }
+        const ll = current.marker.getLngLat();
+        if (ll.lng !== s.lon || ll.lat !== s.lat) current.marker.setLngLat([s.lon, s.lat]);
+        return;
+      }
+      const div = document.createElement("div");
+      div.className = `stn stn-${f}${selectedClass}`;
+      div.style.setProperty("--c", color);
+      div.style.color = textColor;
+      div.dataset.testid = `station-marker-${slug(s.id)}`;
+      div.title = title;
+      div.textContent = text;
+      div.addEventListener("click", (e) => { e.stopPropagation(); cb.current.onSelect(s.id); });
+      const marker = new maplibregl.Marker({ element: div, anchor: "center" }).setLngLat([s.lon, s.lat]).addTo(m);
+      marker.getElement().style.zIndex = String(items.length - rank);
+      markersRef.current.set(s.id, { marker, signature, rank });
+    });
+    syncStationDensity();
+  }
+
+  function syncStationDensity() {
+    const map = mapRef.current;
+    if (!map) return;
+    const container = map.getContainer();
+    container.classList.toggle("stations-compact", map.getZoom() < 7);
+    container.classList.toggle("stations-medium", map.getZoom() >= 7 && map.getZoom() < 9);
+    container.classList.toggle("stations-detailed", map.getZoom() >= 9);
+  }
+
+  function syncOverlay() {
+    const m = mapRef.current, ov = cb.current.overlay;
+    if (!m || !readyRef.current) return;
+    const token = ++tokenRef.current;
+    overlayLoadRef.current?.abort(); overlayLoadRef.current = null;
+    overlayWatchRef.current?.(); overlayWatchRef.current = null;
+    const clear = () => {
+      overlayFrontRef.current = null;
+      overlayFrontBoundsRef.current = null;
+      for (const id of ["overlay", "overlay-next"]) m.setPaintProperty(id, "raster-opacity", 0);
+    };
+    if (!ov) {
+      if (overlayGroupRef.current !== null) clear();
+      overlayGroupRef.current = null;
+      return;
+    }
+    const nextGroup = ov.group ?? "default";
+    if (nextGroup === "satellite") satelliteBaseReadyUrlRef.current = null;
+    if (overlayGroupRef.current !== nextGroup) clear();
+    overlayGroupRef.current = nextGroup;
+    const previousFront = overlayFrontRef.current;
+    const previousBounds = overlayFrontBoundsRef.current;
+    const expandingSatellite = nextGroup === "satellite" && !!previousFront && !!previousBounds
+      && satelliteBoundsArea(ov.bounds) > satelliteBoundsArea(previousBounds) * 1.5;
+    if (previousFront) {
+      m.setPaintProperty(previousFront, "raster-opacity-transition", { duration: expandingSatellite ? 180 : 0 });
+      if (expandingSatellite) m.setPaintProperty(previousFront, "raster-opacity", 0);
+      else m.setPaintProperty(previousFront, "raster-opacity", cb.current.opacity);
+    }
+    const back = overlayFrontRef.current === "overlay" ? "overlay-next" : "overlay";
+    const source = m.getSource(back) as maplibregl.ImageSource;
+    const [[s, w], [n, e]] = ov.bounds;
+    const controller = new AbortController();
+    overlayLoadRef.current = controller;
+    const current = () => !controller.signal.aborted && token === tokenRef.current && mapRef.current === m && cb.current.overlay?.url === ov.url;
+    void preloadOverlayImage(ov.warp ? mercatorImage(ov.url, s, n) : ov.url, controller.signal).then((image) => {
+      if (!current()) return;
+      // Give MapLibre the raster that was already decoded by the shared loader.
+      const url = `meteo-overlay://image/${++overlayImageSequence}`;
+      overlayImages.set(url, image);
+      let finished = false;
+      const finish = (success: boolean) => {
+        if (finished || !current()) return;
+        finished = true;
+        unwatch();
+        if (overlayWatchRef.current === unwatch) overlayWatchRef.current = null;
+        if (overlayLoadRef.current === controller) overlayLoadRef.current = null;
+        cb.current.onLayerReady(`${success ? "overlay" : "overlay-error"}:${ov.url}`);
+      };
+      const rendered = () => finish(true);
+      const data = (event: { sourceId?: string; sourceDataType?: string }) => {
+        // Metadata follows the image decode and precedes the next WebGL paint.
+        if (event.sourceId !== back || event.sourceDataType !== "metadata" || !current()) return;
+        m.off("sourcedata", data);
+        if (overlayFrontRef.current) m.setPaintProperty(overlayFrontRef.current, "raster-opacity", 0);
+        m.setPaintProperty(back, "raster-opacity-transition", { duration: expandingSatellite ? 180 : 0 });
+        m.setPaintProperty(back, "raster-opacity", cb.current.opacity);
+        overlayFrontRef.current = back;
+        overlayFrontBoundsRef.current = ov.bounds;
+        if (nextGroup === "satellite") {
+          satelliteBaseReadyUrlRef.current = ov.url;
+          if (detailFrontUrlRef.current === cb.current.overlay?.detail?.url && detailFrontRef.current)
+            m.setPaintProperty(detailFrontRef.current, "raster-opacity", cb.current.opacity);
+        }
+        if (expandingSatellite) setTimeout(() => {
+          if (mapRef.current === m && m.getLayer(back)) m.setPaintProperty(back, "raster-opacity-transition", { duration: 0 });
+        }, 220);
+        m.on("render", rendered);
+        m.triggerRepaint();
+      };
+      const error = (event: { sourceId?: string; error?: Error }) => {
+        if (event.sourceId === back && event.error?.name !== "AbortError") finish(false);
+      };
+      const timer = setTimeout(() => finish(false), 20_000);
+      const unwatch = () => {
+        clearTimeout(timer);
+        overlayImages.delete(url);
+        m.off("render", rendered);
+        m.off("sourcedata", data);
+        m.off("error", error);
+      };
+      overlayWatchRef.current = unwatch;
+      m.on("sourcedata", data);
+      m.on("error", error);
+      try {
+        source.updateImage({ url, coordinates: [[w, n], [e, n], [e, s], [w, s]] });
+      } catch { finish(false); }
+    }).catch(() => {
+      if (overlayLoadRef.current === controller) overlayLoadRef.current = null;
+      if (current()) cb.current.onLayerReady(`overlay-error:${ov.url}`);
+    });
+  }
+
+  function syncSatelliteDetail() {
+    const m = mapRef.current, detail = cb.current.overlay?.detail;
+    if (!m || !readyRef.current) return;
+    const token = ++detailTokenRef.current;
+    detailLoadRef.current?.abort(); detailLoadRef.current = null;
+    detailWatchRef.current?.(); detailWatchRef.current = null;
+    if (!detail || cb.current.overlay?.group !== "satellite") {
+      detailFrontRef.current = null;
+      detailFrontUrlRef.current = null;
+      for (const id of ["overlay-detail", "overlay-detail-next"]) m.setPaintProperty(id, "raster-opacity", 0);
+      return;
+    }
+    const front = detailFrontRef.current;
+    const back = front === "overlay-detail" ? "overlay-detail-next" : "overlay-detail";
+    const source = m.getSource(back) as maplibregl.ImageSource;
+    const [[s, w], [n, e]] = detail.bounds;
+    const controller = new AbortController(); detailLoadRef.current = controller;
+    const current = () => !controller.signal.aborted && token === detailTokenRef.current && mapRef.current === m
+      && cb.current.overlay?.detail?.url === detail.url;
+    void preloadOverlayImage(detail.url, controller.signal).then((image) => {
+      if (!current()) return;
+      const url = `meteo-overlay://image/${++overlayImageSequence}`;
+      overlayImages.set(url, image);
+      let finished = false;
+      const finish = (ok: boolean) => {
+        if (finished || !current()) return;
+        finished = true; unwatch();
+        if (detailWatchRef.current === unwatch) detailWatchRef.current = null;
+        if (detailLoadRef.current === controller) detailLoadRef.current = null;
+        if (ok) detailFrontRef.current = back;
+      };
+      const previous = detailFrontRef.current;
+      const rendered = () => {
+        if (!current()) return;
+        if (previous && previous !== back) m.setPaintProperty(previous, "raster-opacity", 0);
+        finish(true);
+      };
+      const data = (event: { sourceId?: string; sourceDataType?: string }) => {
+        if (event.sourceId !== back || event.sourceDataType !== "metadata" || !current()) return;
+        m.off("sourcedata", data);
+        m.setPaintProperty(back, "raster-opacity", satelliteBaseReadyUrlRef.current === cb.current.overlay?.url ? cb.current.opacity : 0);
+        detailFrontUrlRef.current = detail.url;
+        m.on("render", rendered); m.triggerRepaint();
+      };
+      const error = (event: { sourceId?: string; error?: Error }) => {
+        if (event.sourceId === back && event.error?.name !== "AbortError") finish(false);
+      };
+      const timer = setTimeout(() => finish(false), 20_000);
+      const unwatch = () => { clearTimeout(timer); overlayImages.delete(url); m.off("render", rendered); m.off("sourcedata", data); m.off("error", error); };
+      detailWatchRef.current = unwatch; m.on("sourcedata", data); m.on("error", error);
+      try { source.updateImage({ url, coordinates: [[w, n], [e, n], [e, s], [w, s]] }); }
+      catch { finish(false); }
+    }).catch(() => { if (detailLoadRef.current === controller) detailLoadRef.current = null; });
+  }
+
+  function syncRadarPoint() {
+    const m = mapRef.current;
+    if (!m) return;
+    radarPointRef.current?.remove();
+    radarPointRef.current = null;
+    const point = cb.current.radarPoint;
+    if (!point || !cb.current.radar) return;
+    const div = document.createElement("div");
+    div.dataset.testid = "radar-selected-marker-3d";
+    div.style.cssText = "pointer-events:none;width:13px;height:13px;border-radius:50%;background:#0ea5e9;border:2px solid white;box-shadow:0 0 8px #000";
+    radarPointRef.current = new maplibregl.Marker({ element: div, anchor: "center" })
+      .setLngLat([point.lon, point.lat]).addTo(m);
+  }
+
+  function syncRadar() {
+    radarRef.current?.setOpacity(cb.current.opacity);
+    radarRef.current?.set(cb.current.radar);
+  }
+
+  function syncWebcams() {
+    webcamsRef.current.forEach((marker) => { marker.getPopup()?.remove(); marker.remove(); });
+    webcamsRef.current = [];
+    const m = mapRef.current;
+    if (!m || !readyRef.current) return;
+    webcamsRef.current = cb.current.webcams.map((webcam) => {
+      return new maplibregl.Marker({ element: webcamLink(webcam) }).setLngLat([webcam.lon, webcam.lat]).addTo(m);
+    });
+  }
+
+  function syncHydro() {
+    const m = mapRef.current;
+    if (!m || !readyRef.current) return;
+    const source = m.getSource("hydrometers") as maplibregl.GeoJSONSource | undefined;
+    if (!source) return;
+    source.setData({
+      type: "FeatureCollection",
+      features: (cb.current.hydrometers ?? []).map((s) => ({
+        type: "Feature" as const,
+        geometry: { type: "Point" as const, coordinates: [s.lon, s.lat] },
+        properties: { id: s.id, c: hydroColor(s) },
+      })),
+    });
+  }
+
+  function syncGeo() {
+    const m = mapRef.current;
+    if (!m || !readyRef.current) return;
+    const p = cb.current;
+    (m.getSource("alerts") as maplibregl.GeoJSONSource).setData({
+      type: "FeatureCollection",
+      features: (p.alerts ?? []).filter((a) => a.geometry).map((a) => ({ type: "Feature", geometry: a.geometry!, properties: { c: ALERT_COLORS[a.level] ?? "#EAB308" } })),
+    });
+    (m.getSource("fires") as maplibregl.GeoJSONSource).setData({
+      type: "FeatureCollection",
+      features: (p.fires ?? []).map((f) => ({ type: "Feature", geometry: { type: "Point", coordinates: [f.lon, f.lat] }, properties: {} })),
+    });
+    const now = Date.now();
+    (m.getSource("strokes") as maplibregl.GeoJSONSource).setData({
+      type: "FeatureCollection",
+      features: (p.strokes ?? []).map((s) => {
+        const age = (now - s.time) / 60000;
+        return { type: "Feature", geometry: { type: "Point", coordinates: [s.lon, s.lat] }, properties: { c: lightningColor(age), r: age < 5 ? 5 : 3.5 } };
+      }),
+    });
+  }
+
+  useEffect(syncMarkers, [props.stations, props.param, props.selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(syncOverlay, [props.overlay?.url, props.overlay?.group, props.overlay?.bounds.flat().join(","), props.overlay?.warp]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(syncSatelliteDetail, [props.overlay?.detail?.url, props.overlay?.detail?.bounds.flat().join(","), props.overlay?.group]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(syncMarineVectors, [props.marineVectors]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(syncRadar, [props.radar?.product, props.radar?.time]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(syncRadarPoint, [props.radarPoint, props.radar?.product]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(syncGeo, [props.alerts, props.fires, props.strokes]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(syncWebcams, [props.webcams]);
+  useEffect(() => () => { webcamsRef.current.forEach((marker) => { marker.getPopup()?.remove(); marker.remove(); }); }, []);
+  useEffect(syncHydro, [props.hydrometers]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(syncBounds, [props.boundaries]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(syncSubregions, [props.subregions]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(syncMunicipal, [props.municipalities]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!m || !readyRef.current) return;
+    if (overlayFrontRef.current) m.setPaintProperty(overlayFrontRef.current, "raster-opacity", props.opacity);
+    radarRef.current?.setOpacity(props.opacity);
+  }, [props.opacity]); // eslint-disable-line react-hooks/exhaustive-deps
+  const flySeqRef = useRef(props.flyTo?.seq ?? 0); // ignore a fly request that predates this mount
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!props.flyTo || !m || props.flyTo.seq === flySeqRef.current) return;
+    flySeqRef.current = props.flyTo.seq;
+    const go = () => m.flyTo({ center: [props.flyTo!.lon, props.flyTo!.lat], zoom: Math.max(m.getZoom(), 9) });
+    if (readyRef.current) go(); else m.once("load", go);
+  }, [props.flyTo]);
+
+  return (
+    <div className="absolute inset-0 z-0">
+      {/* maplibre CSS forces position:relative on its container — keep it inside a sized wrapper */}
+      <div ref={el} className="h-full w-full" data-testid="map-canvas-3d" />
+    </div>
+  );
+}
+
