@@ -124,27 +124,31 @@ body { -webkit-font-smoothing: antialiased; }
     background: color-mix(in srgb, var(--c) 91%, #111827); box-shadow: 0 1px 3px rgba(0,0,0,.42);
     border: 1px solid rgba(255,255,255,.7); cursor: pointer; pointer-events: auto;
     transition: width .16s ease, height .16s ease, padding .16s ease, border-radius .16s ease, transform .14s ease;
-    text-shadow: 0 1px 1px rgba(0,0,0,.4);
+    text-shadow: 0 1px 1px color-mix(in srgb, currentColor 22%, transparent);
 }
 .stn:hover { transform: scale(1.1); z-index: 10; }
 /* All badges are solid-filled (user choice). Stale/historic keep the value colour, only slightly muted. */
 .stn-stale { background: color-mix(in srgb, var(--c) 85%, #0B0F17); }
-.stn-historic { background: color-mix(in srgb, var(--c) 62%, #1F2937); color: #E5E7EB; }
+.stn-historic { background: color-mix(in srgb, var(--c) 82%, #1F2937); }
+.stn-stale::after, .stn-historic::after {
+    content: ""; flex: 0 0 4px; width: 4px; height: 4px; margin-left: 1px;
+    border-radius: 50%; background: #FBBF24; box-shadow: 0 0 0 1px rgba(11,15,23,.72);
+}
 .stn-sel { outline: 2px solid #F8FAFC; outline-offset: 2px; transform: scale(1.15); }
 .stn-dot {
     width: 9px; height: 9px; border-radius: 50%; background: var(--c); border: 1.5px solid rgba(11,15,23,.85);
     box-shadow: 0 1px 4px rgba(0,0,0,.6); cursor: pointer; transition: transform .14s ease;
 }
 .stn-dot:hover { transform: scale(1.5); }
-.stn-dot.stn-historic, .stn-dot.stn-stale { background: #374151; border-color: color-mix(in srgb, var(--c) 70%, #F59E0B); }
+.stn-dot.stn-historic, .stn-dot.stn-stale { background: var(--c); border-color: #F59E0B; }
 
-/* Low zoom keeps every station individually clickable while replacing overlapping labels with compact points. */
+/* Low zoom keeps every station individually clickable and its reading visible. */
 .stations-compact .stn:not(.stn-sel) {
-    width: 9px; min-width: 9px; height: 9px; padding: 0; border-radius: 50%;
-    border: 1.5px solid rgba(255,255,255,.95); box-shadow: 0 0 0 1px rgba(11,15,23,.9), 0 1px 3px #0008;
-    font-size: 0; line-height: 0; text-shadow: none;
+    min-width: 25px; height: 17px; padding: 0 4px; border-radius: 6px;
+    border: 1px solid rgba(255,255,255,.86); box-shadow: 0 1px 3px rgba(0,0,0,.55);
+    font-size: 9px; line-height: 1; text-shadow: none;
 }
-.stations-compact .stn-sel { height: 20px; font-size: 11px; }
+.stations-compact .stn-sel { min-width: 28px; height: 20px; font-size: 10px; }
 .stations-medium .stn:not(.stn-sel) { min-width: 20px; height: 18px; padding: 0 5px; font-size: 10px; }
 .stations-detailed .stn { min-width: 24px; height: 22px; padding: 0 7px; font-size: 12px; }
 

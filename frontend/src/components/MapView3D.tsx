@@ -15,6 +15,7 @@ import { preloadOverlayImage } from "@/lib/overlayImage";
 import { declutterMarineVectors, marineArrowFeatures } from "@/lib/marineVectors";
 import { lightningColor } from "@/lib/lightning";
 import { fetchHydroHistory, hydroColor, hydroPopupHtml, type HydroStation } from "@/lib/hydro";
+import { stationMarkerTextColor } from "@/lib/stationMarkerStyle";
 import { DEFAULT_CENTER, DEFAULT_ZOOM, MEDITERRANEAN_BOUNDS, mapControls, mapFitPadding } from "@/lib/mapControls";
 import { OPERA_TILE_BASE, operaStamp } from "@/lib/clientData";
 
@@ -381,16 +382,18 @@ export default function MapView3D(props: Props) {
     }
     items.forEach(({ s, v, f }, rank) => {
       const color = v === null ? "#64748B" : colorFor(p, v);
+      const textColor = stationMarkerTextColor(color);
       const text = stationMarkerValue(s, p, v);
       const title = stationMarkerTitle(s, p, v);
       const selectedClass = s.id === sel ? " stn-sel" : "";
-      const signature = `${text}|${color}|${f}|${selectedClass}|${title}|${s.lat}|${s.lon}|${rank}`;
+      const signature = `${text}|${color}|${textColor}|${f}|${selectedClass}|${title}|${s.lat}|${s.lon}`;
       const current = markersRef.current.get(s.id);
       if (current) {
         if (current.signature !== signature) {
           const div = current.marker.getElement();
           div.className = `stn stn-${f}${selectedClass}`;
           div.style.setProperty("--c", color);
+          div.style.color = textColor;
           div.dataset.testid = `station-marker-${slug(s.id)}`;
           div.title = title;
           div.textContent = text;
@@ -407,6 +410,7 @@ export default function MapView3D(props: Props) {
       const div = document.createElement("div");
       div.className = `stn stn-${f}${selectedClass}`;
       div.style.setProperty("--c", color);
+      div.style.color = textColor;
       div.dataset.testid = `station-marker-${slug(s.id)}`;
       div.title = title;
       div.textContent = text;
