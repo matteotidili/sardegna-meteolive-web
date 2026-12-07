@@ -215,7 +215,7 @@ async function scenario(name, viewport, mobile) {
   await page.mouse.down();
   await page.mouse.move(gesturePoint.x + 54, gesturePoint.y + 32, { steps: 8 });
   await page.mouse.up();
-  await page.mouse.move(gesturePoint.x, gesturePoint.y, { buttons: ["right"] });
+  await page.mouse.move(gesturePoint.x, gesturePoint.y);
   await page.mouse.down("right");
   await page.mouse.move(gesturePoint.x + 35, gesturePoint.y - 20, { steps: 6 });
   await page.mouse.up("right");
@@ -302,3 +302,4 @@ try {
 } finally {
   await browser.close();
 }
+12426f507a05c5887f841f613560263ef0d53308
