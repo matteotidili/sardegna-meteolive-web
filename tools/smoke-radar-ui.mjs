@@ -82,6 +82,30 @@ async function scenario(name, viewport, mobile) {
   console.log("SCENARIO",name);
   await page.goto(url + "?radar-smoke=" + Date.now(), { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.getByTestId("app-root").waitFor({ timeout: 30000 });
+  // CI launches Chromium with SwiftShader. Confirm the real WebGL vector path
+  // and at least one Mapterhorn elevation tile before exercising the overlay.
+  await page.waitForFunction(() => {
+    const attribution = document.querySelector(".leaflet-control-attribution")?.textContent ?? "";
+    return attribution.includes("OpenFreeMap") && !!document.querySelector(".maplibregl-canvas");
+  }, undefined, { timeout: 30000 });
+  await page.waitForFunction(() => performance.getEntriesByType("resource").some((entry) => {
+    const url = new URL(entry.name);
+    return url.hostname === "tiles.mapterhorn.com" && url.pathname !== "/tilejson.json";
+  }), undefined, { timeout: 30000 });
+  console.log("MAPLIBRE BASEMAP OK", name, JSON.stringify(await page.evaluate(() => {
+    const resources = performance.getEntriesByType("resource").map((entry) => entry.name);
+    const stationCount = document.body.innerText.match(/(\d+)\s+stazioni/i)?.[1] ?? null;
+    return {
+      webglCanvas: document.querySelectorAll(".maplibregl-canvas").length,
+      visibleMarkers: document.querySelectorAll(".stn").length,
+      stationCount,
+      openFreeMapRequests: resources.filter((url) => url.includes("tiles.openfreemap.org/")).length,
+      openFreeMapVectorTiles: resources.filter((url) => url.includes("tiles.openfreemap.org/planet/") && url.endsWith(".pbf")).length,
+      mapterhornRequests: resources.filter((url) => url.includes("tiles.mapterhorn.com/")).length,
+      mapterhornElevationTiles: resources.filter((url) => url.includes("tiles.mapterhorn.com/") && !url.endsWith("/tilejson.json")).length,
+      attribution: document.querySelector(".leaflet-control-attribution")?.textContent ?? null,
+    };
+  })));
   const source = await page.evaluate(async () => {
     const manifestUrl = "https://raw.githubusercontent.com/matteotidili/sardegna-meteolive-data/main/data/radar_points/manifest.json";
     const r = await fetch(manifestUrl, { cache: "no-store" });
