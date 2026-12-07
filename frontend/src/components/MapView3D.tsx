@@ -136,12 +136,16 @@ export default function MapView3D(props: Props) {
     if (!el.current) return;
     ensureProtocol();
     const b = BASEMAPS[props.basemap];
+    const fullPixelRatio = window.devicePixelRatio || 1;
+    const navigationPixelRatio = Math.max(0.85, Math.round(fullPixelRatio * 0.7 * 100) / 100);
+    let restorePixelRatioTimer: number | null = null;
     let m: maplibregl.Map;
     try {
       m = new maplibregl.Map({
       container: el.current,
       center: [props.initialView.center[1], props.initialView.center[0]],
       zoom: props.initialView.zoom - 1, minZoom: 2, maxZoom: 18, pitch: 62, bearing: -12, maxPitch: 75,
+      pixelRatio: fullPixelRatio,
       attributionControl: { compact: true },
       style: {
         version: 8, glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
@@ -164,6 +168,24 @@ export default function MapView3D(props: Props) {
       return;
     }
     mapRef.current = m;
+    m.getContainer().dataset.renderScale = String(fullPixelRatio);
+    m.on("movestart", () => {
+      if (restorePixelRatioTimer !== null) window.clearTimeout(restorePixelRatioTimer);
+      restorePixelRatioTimer = null;
+      if (fullPixelRatio > navigationPixelRatio && m.getPixelRatio() !== navigationPixelRatio) {
+        m.setPixelRatio(navigationPixelRatio);
+        m.getContainer().dataset.renderScale = String(navigationPixelRatio);
+      }
+    });
+    m.on("moveend", () => {
+      if (restorePixelRatioTimer !== null) window.clearTimeout(restorePixelRatioTimer);
+      restorePixelRatioTimer = window.setTimeout(() => {
+        restorePixelRatioTimer = null;
+        if (mapRef.current !== m || m.getPixelRatio() === fullPixelRatio) return;
+        m.setPixelRatio(fullPixelRatio);
+        m.getContainer().dataset.renderScale = String(fullPixelRatio);
+      }, 250);
+    });
     m.on("load", () => {
       readyRef.current = true;
       // terrain only after load: an easing frame before the DEM exists crashes MapLibre's elevation lookup
@@ -288,6 +310,7 @@ export default function MapView3D(props: Props) {
       m.fitBounds([[w, s], [e, n]], { padding, pitch: 0, bearing: 0, duration: readyRef.current ? 600 : 0 });
     };
     return () => {
+      if (restorePixelRatioTimer !== null) window.clearTimeout(restorePixelRatioTimer);
       readyRef.current = false;
       ++tokenRef.current;
       overlayLoadRef.current?.abort(); overlayLoadRef.current = null;

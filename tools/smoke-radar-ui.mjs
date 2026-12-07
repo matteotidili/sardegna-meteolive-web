@@ -238,6 +238,12 @@ async function scenario(name, viewport, mobile) {
   await page.mouse.move(gesturePoint.x, gesturePoint.y);
   for (let i = 0; i < 6; i++) {
     await page.mouse.wheel(0, i % 2 ? 105 : -105);
+    if (i === 0) {
+      await page.waitForFunction(() => {
+        const element = document.querySelector('[data-testid="map-canvas-3d"]');
+        return Number(element?.dataset.renderScale ?? 0) < window.devicePixelRatio;
+      }, undefined, { timeout: 5000 });
+    }
     await page.waitForTimeout(180);
   }
   await page.mouse.move(gesturePoint.x, gesturePoint.y);
@@ -248,7 +254,10 @@ async function scenario(name, viewport, mobile) {
   await page.mouse.down({ button: "right" });
   await page.mouse.move(gesturePoint.x + 35, gesturePoint.y - 20, { steps: 6 });
   await page.mouse.up({ button: "right" });
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(350);
+  const idlePixelRatio = Number(await canvas3D.getAttribute("data-render-scale"));
+  const devicePixelRatio = await page.evaluate(() => window.devicePixelRatio);
+  assert.equal(idlePixelRatio, devicePixelRatio, "La risoluzione massima deve essere ripristinata a mappa ferma");
   const navigation3D = await page.evaluate(({ resourceStart, readyMs }) => {
     window.__map3dFrameCollect = false;
     const samples = window.__map3dFrameTimes ?? [];
@@ -267,6 +276,8 @@ async function scenario(name, viewport, mobile) {
       dom_station_badges: document.querySelectorAll('[data-testid="map-canvas-3d"] .stn').length,
       webgl_symbol_stations: Number(document.querySelector('[data-testid="map-canvas-3d"]')?.dataset.stationCount ?? 0),
       station_renderer: document.querySelector('[data-testid="map-canvas-3d"]')?.dataset.stationRenderer ?? null,
+      device_pixel_ratio: window.devicePixelRatio,
+      restored_pixel_ratio: Number(document.querySelector('[data-testid="map-canvas-3d"]')?.dataset.renderScale ?? 0),
       maplibre_markers: document.querySelectorAll('[data-testid="map-canvas-3d"] .maplibregl-marker').length,
       used_heap_bytes: memory,
       openfreemap_resources: resources.filter((name) => name.includes("tiles.openfreemap.org/")).length,
