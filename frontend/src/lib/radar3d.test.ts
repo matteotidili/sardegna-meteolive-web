@@ -6,7 +6,7 @@ import { radarFrameErrorKey, radarFrameKey, type RadarFrame } from "./radarFrame
 class TestMap {
   sources = new Map<string, { loaded: boolean }>();
   layers = new Map<string, { opacity: number }>();
-  listeners = new Map<string, Set<(event: { sourceId?: string }) => void>>();
+  listeners = new Map<string, Set<(event: { sourceId?: string; sourceDataType?: string }) => void>>();
   addSource(id: string) {
     if (this.sources.has(id)) throw new Error("Duplicate source");
     this.sources.set(id, { loaded: false });
@@ -23,12 +23,12 @@ class TestMap {
   }
   setPaintProperty(id: string, _property: string, opacity: number) { this.layers.get(id)!.opacity = opacity; }
   isSourceLoaded(id: string) { return this.sources.get(id)?.loaded ?? false; }
-  on(event: string, fn: (event: { sourceId?: string }) => void) {
+  on(event: string, fn: (event: { sourceId?: string; sourceDataType?: string }) => void) {
     if (!this.listeners.has(event)) this.listeners.set(event, new Set());
     this.listeners.get(event)!.add(fn);
   }
-  off(event: string, fn: (event: { sourceId?: string }) => void) { this.listeners.get(event)?.delete(fn); }
-  emit(event: string, data: { sourceId?: string } = {}) { [...this.listeners.get(event) ?? []].forEach((fn) => fn(data)); }
+  off(event: string, fn: (event: { sourceId?: string; sourceDataType?: string }) => void) { this.listeners.get(event)?.delete(fn); }
+  emit(event: string, data: { sourceId?: string; sourceDataType?: string } = {}) { [...this.listeners.get(event) ?? []].forEach((fn) => fn(data)); }
   newest() { return [...this.sources.keys()].at(-1)!; }
   load(id = this.newest()) { this.sources.get(id)!.loaded = true; this.emit("render"); }
   listenerCount() { return [...this.listeners.values()].reduce((n, set) => n + set.size, 0); }
@@ -70,6 +70,20 @@ describe("3D radar frame ownership", () => {
     expect(ready).not.toHaveBeenCalled();
     map.load(); // no global idle event: unrelated terrain can still be loading
     expect(ready).toHaveBeenCalledExactlyOnceWith(radarFrameKey(frame(1)));
+    radar.destroy();
+  });
+
+  it("displays a decoded partial frame when missing tiles prevent source-wide readiness", () => {
+    const { map, radar, ready } = setup();
+    radar.set(frame(1));
+    const source = map.newest();
+    map.emit("sourcedata", { sourceId: source, sourceDataType: "metadata" });
+    map.emit("render");
+    expect(ready).not.toHaveBeenCalled();
+    map.emit("sourcedata", { sourceId: source, sourceDataType: "content" });
+    expect(ready).toHaveBeenCalledExactlyOnceWith(radarFrameKey(frame(1)));
+    expect(map.sources.has(source)).toBe(true);
+    expect(map.layers.get(source)?.opacity).toBe(0.75);
     radar.destroy();
   });
 

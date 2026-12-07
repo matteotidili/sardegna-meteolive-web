@@ -64,18 +64,28 @@ export class Radar3D {
     };
     // A render follows the source-cache update. Metadata alone is too early, and
     // global "idle" may never arrive while terrain/base tiles are still loading.
+    let hasContent = false;
     const rendered = () => {
       // MapLibre emits tile errors for individual missing radar tiles. Those tiles
       // are valid transparent gaps; rejecting the whole frame here made playback
       // keep the previous scan indefinitely when even one tile failed.
-      if (this.pending === next && this.map.isSourceLoaded(next.id)) finish(true);
+      // A frame is drawable once MapLibre has decoded at least one tile. A
+      // missing tile must not hold the whole radar layer behind isSourceLoaded().
+      if (this.pending === next && (hasContent || this.map.isSourceLoaded(next.id))) finish(true);
+    };
+    const sourceData = (event: { sourceId?: string; sourceDataType?: string }) => {
+      if (event.sourceId !== next.id || event.sourceDataType !== "content") return;
+      hasContent = true;
+      rendered();
     };
     const timer = setTimeout(() => finish(false), this.timeoutMs);
     this.unwatch = () => {
       clearTimeout(timer);
       this.map.off("render", rendered);
+      this.map.off("sourcedata", sourceData);
     };
     this.map.on("render", rendered);
+    this.map.on("sourcedata", sourceData);
     try {
       this.map.addSource(next.id, this.sourceFor(frame));
       this.map.addLayer({ id: next.id, type: "raster", source: next.id,
