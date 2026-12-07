@@ -61,6 +61,7 @@ async function scenario(name, viewport, mobile) {
   const failedRequests = [];
   const radarTileResponses = [];
   const basemapResponses = [];
+  const fontResponses = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error" && /maplibre|radar|tile|webgl|map/i.test(message.text())) mapErrors.push(message.text());
@@ -77,6 +78,9 @@ async function scenario(name, viewport, mobile) {
     }
     if (url.hostname === "tiles.openfreemap.org" || url.hostname === "tiles.mapterhorn.com") {
       basemapResponses.push({ host: url.hostname, status: response.status(), path: url.pathname });
+    }
+    if (url.hostname === "tiles.openfreemap.org" && url.pathname.includes("/fonts/")) {
+      fontResponses.push({ status: response.status(), path: url.pathname });
     }
   });
   console.log("SCENARIO",name);
@@ -193,6 +197,9 @@ async function scenario(name, viewport, mobile) {
     const element = document.querySelector('[data-testid="map-canvas-3d"]');
     return !!element && (element.dataset.stationCount !== undefined || element.querySelectorAll(".stn").length > 0);
   }, undefined, { timeout: 30000 });
+  await page.waitForFunction(() => performance.getEntriesByType("resource")
+    .some((entry) => new URL(entry.name).pathname.includes("/fonts/")), undefined, { timeout: 30000 });
+  assert.ok(fontResponses.some((response) => response.status === 200), "I glyph OpenFreeMap dei valori devono caricarsi correttamente");
   const renderer3D = await canvas3D.getAttribute("data-station-renderer");
   const stationBadges3D = renderer3D === "webgl-symbol"
     ? Number(await canvas3D.getAttribute("data-station-count"))

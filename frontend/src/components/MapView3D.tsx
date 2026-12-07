@@ -64,55 +64,18 @@ function mixColor(foreground: string, background: string, foregroundWeight: numb
   return `#${channels.map((value) => value.toString(16).padStart(2, "0")).join("")}`;
 }
 
-function stationBadgeCanvas(text: string, color: string, textColor: string, freshness: string, selected: boolean) {
-  const pixelRatio = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
-  const fontSize = 14;
-  const badgeHeight = 26;
-  const padding = selected ? 4 : 3;
+function stationBadgeSdf() {
+  const size = 48;
   const canvas = document.createElement("canvas");
-  const measure = canvas.getContext("2d");
-  if (!measure) throw new Error("Canvas 2D non disponibile per i marker delle stazioni");
-  measure.font = `650 ${fontSize}px "DM Sans", sans-serif`;
-  const badgeWidth = Math.max(29, Math.ceil(measure.measureText(text).width + 16));
-  const width = badgeWidth + padding * 2;
-  const height = badgeHeight + padding * 2;
-  canvas.width = Math.ceil(width * pixelRatio);
-  canvas.height = Math.ceil(height * pixelRatio);
+  canvas.width = size;
+  canvas.height = size;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Canvas 2D non disponibile per i marker delle stazioni");
-  context.scale(pixelRatio, pixelRatio);
-
-  const muted = freshness === "stale" ? mixColor(color, "#0B0F17", 0.85)
-    : freshness === "historic" ? mixColor(color, "#1F2937", 0.82) : color;
-  const x = padding, y = padding;
-  context.shadowColor = "rgba(0,0,0,.42)";
-  context.shadowBlur = 3;
-  context.shadowOffsetY = 1;
+  context.fillStyle = "white";
   context.beginPath();
-  context.roundRect(x, y, badgeWidth, badgeHeight, 7);
-  context.fillStyle = mixColor(muted, "#111827", 0.91);
+  context.roundRect(4, 4, size - 8, size - 8, 14);
   context.fill();
-  context.shadowColor = "transparent";
-  context.lineWidth = 1;
-  context.strokeStyle = "rgba(255,255,255,.82)";
-  context.stroke();
-
-  if (selected) {
-    context.beginPath();
-    context.roundRect(x - 2, y - 2, badgeWidth + 4, badgeHeight + 4, 9);
-    context.lineWidth = 1.5;
-    context.strokeStyle = "#F8FAFC";
-    context.stroke();
-  }
-  context.font = `650 ${fontSize}px "DM Sans", sans-serif`;
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  context.fillStyle = textColor;
-  context.shadowColor = "rgba(0,0,0,.22)";
-  context.shadowBlur = 1;
-  context.shadowOffsetY = 1;
-  context.fillText(text, width / 2, height / 2, badgeWidth - 8);
-  return { image: context.getImageData(0, 0, canvas.width, canvas.height), pixelRatio };
+  return context.getImageData(0, 0, size, size);
 }
 
 interface Props {
@@ -150,7 +113,7 @@ export default function MapView3D(props: Props) {
   const readyRef = useRef(false);
   const subLabelsRef = useRef<maplibregl.Marker[]>([]);
   const webcamsRef = useRef<maplibregl.Marker[]>([]);
-  const markersRef = useRef(new Map<string, { iconId: string; signature: string; selected: boolean; lat: number; lon: number }>());
+  const markersRef = useRef(new Map<string, { signature: string; selected: boolean; lat: number; lon: number }>());
   const radarRef = useRef<Radar3D | null>(null);
   const radarPointRef = useRef<maplibregl.Marker | null>(null);
   const tokenRef = useRef(0);
@@ -181,7 +144,7 @@ export default function MapView3D(props: Props) {
       zoom: props.initialView.zoom - 1, minZoom: 2, maxZoom: 18, pitch: 62, bearing: -12, maxPitch: 75,
       attributionControl: { compact: true },
       style: {
-        version: 8,
+        version: 8, glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
         sources: {
           base: { type: "raster", tiles: tiles(b.url), tileSize: 256, attribution: b.attr, maxzoom: 19 },
           ...(b.labels ? { labels: { type: "raster" as const, tiles: tiles(b.labels), tileSize: 256, maxzoom: 19 } } : {}),
@@ -249,12 +212,21 @@ export default function MapView3D(props: Props) {
       m.addLayer({ id: "hydrometers-points", type: "circle", source: "hydrometers",
         paint: { "circle-radius": 8, "circle-color": ["get", "c"], "circle-stroke-color": "#ffffff",
           "circle-stroke-width": 1.8, "circle-opacity": 0.96 } });
+      m.addImage("station-badge", stationBadgeSdf(), { pixelRatio: 2, sdf: true });
       m.addLayer({ id: STATION_LAYER, type: "symbol", source: "stations",
         layout: {
-          "icon-image": ["get", "image"],
-          "icon-size": ["interpolate", ["linear"], ["zoom"], 2, 0.66, 6.99, 0.66, 7, 0.7, 8.99, 0.7, 9, 0.85, 18, 0.85],
+          "icon-image": "station-badge", "icon-text-fit": "both", "icon-text-fit-padding": [6, 8, 6, 8],
+          "icon-size": 1,
+          "text-field": ["get", "text"], "text-font": ["Noto Sans Regular"],
+          "text-size": ["interpolate", ["linear"], ["zoom"], 2, 9.24, 6.99, 9.24, 7, 9.8, 8.99, 9.8, 9, 11.9, 18, 11.9],
+          "text-allow-overlap": true, "text-ignore-placement": true,
           "icon-anchor": "center", "icon-pitch-alignment": "viewport", "icon-rotation-alignment": "viewport",
           "icon-allow-overlap": true, "icon-ignore-placement": true, "symbol-sort-key": ["get", "priority"],
+        },
+        paint: {
+          "icon-color": ["get", "color"], "icon-halo-color": "rgba(255,255,255,.82)",
+          "icon-halo-width": ["case", ["get", "selected"], 1.5, 0.65],
+          "text-color": ["get", "textColor"], "text-halo-color": "rgba(0,0,0,.22)", "text-halo-width": 0.45,
         },
       });
       m.on("click", STATION_LAYER, (e) => {
@@ -472,27 +444,29 @@ export default function MapView3D(props: Props) {
       const textColor = stationMarkerTextColor(color);
       const text = stationMarkerValue(s, p, v);
       const selected = s.id === sel;
-      const iconId = markersRef.current.get(s.id)?.iconId ?? `station-badge:${s.id}`;
       const signature = `${text}|${color}|${textColor}|${f}|${selected}`;
       const current = markersRef.current.get(s.id);
-      if (!current || current.signature !== signature) {
-        const { image, pixelRatio } = stationBadgeCanvas(text, color, textColor, f, selected);
-        if (m.hasImage(iconId)) m.updateImage(iconId, image);
-        else m.addImage(iconId, image, { pixelRatio });
-      }
+      const muted = f === "stale" ? mixColor(color, "#0B0F17", 0.85)
+        : f === "historic" ? mixColor(color, "#1F2937", 0.82) : color;
+      const badgeColor = mixColor(muted, "#111827", 0.91);
       if (!current) {
         add.push({
           type: "Feature", id: s.id,
           geometry: { type: "Point", coordinates: [s.lon, s.lat] },
-          properties: { id: s.id, image: iconId, priority: selected ? 1 : 0 },
+          properties: { id: s.id, text, color: badgeColor, textColor, selected, priority: selected ? 1 : 0 },
         });
-        markersRef.current.set(s.id, { iconId, signature, selected, lat: s.lat, lon: s.lon });
+        markersRef.current.set(s.id, { signature, selected, lat: s.lat, lon: s.lon });
         return;
       }
       const changes: Array<{ key: string; value: unknown }> = [];
       const geometryChanged = current.lat !== s.lat || current.lon !== s.lon;
-      if (current.selected !== selected) changes.push({ key: "priority", value: selected ? 1 : 0 });
-      if (current.signature !== signature) current.signature = signature;
+      if (current.selected !== selected) {
+        changes.push({ key: "selected", value: selected }, { key: "priority", value: selected ? 1 : 0 });
+      }
+      if (current.signature !== signature) {
+        current.signature = signature;
+        changes.push({ key: "text", value: text }, { key: "color", value: badgeColor }, { key: "textColor", value: textColor });
+      }
       if (geometryChanged) {
         current.lat = s.lat;
         current.lon = s.lon;
