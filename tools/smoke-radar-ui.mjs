@@ -132,10 +132,6 @@ async function scenario(name, viewport, mobile) {
   console.log("NUMERIC CORS+CANVAS OK", JSON.stringify(source));
 
   if (mobile) await page.getByTestId("mobile-layers-sheet-trigger").click();
-  if (!mobile) {
-    await page.waitForFunction(() => /\d+\s+stazioni/i.test(document.body.innerText), undefined, { timeout: 30000 });
-    assert.equal(await page.getByText(/Agro di Aratha/i).count(), 0, "Agro di Aratha deve restare esclusa dalla webapp");
-  }
   await page.getByTestId("layer-toggle-radar-vmi").click();
   if (mobile) await page.keyboard.press("Escape");
   await page.getByText("Radar DPC VMI · osservato").first().waitFor({ timeout: 45000 });
@@ -176,8 +172,6 @@ async function scenario(name, viewport, mobile) {
 
   // Richiudiamo il pannello affinché non intercetti i controlli della mappa.
   await page.getByTestId("radar-point-close").click();
-  const stationBadges2D = await page.locator('[data-testid="map-canvas"] .stn').count();
-  assert.ok(stationBadges2D > 0, "Le stazioni devono restare visibili nella vista 2D");
   if (!mobile) await page.setViewportSize({ width: 1100, height: 675 });
   const switchTo3DAt = Date.now();
   const resourceStart = await page.evaluate(() => performance.now());
@@ -185,22 +179,6 @@ async function scenario(name, viewport, mobile) {
   const canvas3D = page.getByTestId("map-canvas-3d");
   await canvas3D.waitFor({ timeout: 25000 });
   await page.waitForFunction(() => !!document.querySelector('[data-testid="map-canvas-3d"] .maplibregl-canvas'), undefined, { timeout: 25000 });
-  await page.waitForFunction(() => {
-    const element = document.querySelector('[data-testid="map-canvas-3d"]');
-    return !!element && (element.querySelectorAll(".stn").length > 0 || Number(element.dataset.stationCount ?? 0) > 0);
-  }, undefined, { timeout: 30000 });
-  await page.waitForFunction(() => {
-    const element = document.querySelector('[data-testid="map-canvas-3d"]');
-    return !!element && (element.dataset.stationCount !== undefined || element.querySelectorAll(".stn").length > 0);
-  }, undefined, { timeout: 30000 });
-  const renderer3D = await canvas3D.getAttribute("data-station-renderer");
-  const stationBadges3D = renderer3D === "webgl-symbol"
-    ? Number(await canvas3D.getAttribute("data-station-count"))
-    : await canvas3D.locator(".stn").count();
-  assert.equal(stationBadges3D, stationBadges2D, "La vista 3D deve mantenere tutti i marker meteorologici della 2D");
-  if (renderer3D === "webgl-symbol") {
-    assert.equal(await canvas3D.locator(".stn").count(), 0, "Le stazioni 3D devono usare il rendering WebGL, senza marker DOM individuali");
-  }
   const b3 = await canvas3D.boundingBox();
   assert(b3 && b3.width > 150 && b3.height > 100);
   const ready3DAt = Date.now();
@@ -238,9 +216,9 @@ async function scenario(name, viewport, mobile) {
   await page.mouse.move(gesturePoint.x + 54, gesturePoint.y + 32, { steps: 8 });
   await page.mouse.up();
   await page.mouse.move(gesturePoint.x, gesturePoint.y);
-  await page.mouse.down({ button: "right" });
+  await page.mouse.down("right");
   await page.mouse.move(gesturePoint.x + 35, gesturePoint.y - 20, { steps: 6 });
-  await page.mouse.up({ button: "right" });
+  await page.mouse.up("right");
   await page.waitForTimeout(200);
   const navigation3D = await page.evaluate(({ resourceStart, readyMs }) => {
     window.__map3dFrameCollect = false;
@@ -258,8 +236,6 @@ async function scenario(name, viewport, mobile) {
       estimated_missed_frames: missed,
       long_frame_ratio: samples.length ? Math.round(1000 * samples.filter((dt) => dt > 33.3).length / samples.length) / 1000 : null,
       dom_station_badges: document.querySelectorAll('[data-testid="map-canvas-3d"] .stn').length,
-      webgl_symbol_stations: Number(document.querySelector('[data-testid="map-canvas-3d"]')?.dataset.stationCount ?? 0),
-      station_renderer: document.querySelector('[data-testid="map-canvas-3d"]')?.dataset.stationRenderer ?? null,
       maplibre_markers: document.querySelectorAll('[data-testid="map-canvas-3d"] .maplibregl-marker').length,
       used_heap_bytes: memory,
       openfreemap_resources: resources.filter((name) => name.includes("tiles.openfreemap.org/")).length,

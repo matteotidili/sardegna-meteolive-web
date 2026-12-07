@@ -6,7 +6,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { BASEMAPS, type Basemap, type MapViewState } from "@/components/MapView";
 import { BOUNDARY_HALO, BOUNDARY_LINE, MUNICIPAL_LINE, MUNICIPAL_MIN_ZOOM, SUBREGION_LABEL_MIN_ZOOM, SUBREGION_LINE, labelPoints, loadBoundaries, loadMunicipalities, loadSubregions } from "@/lib/boundaries";
 import type { AlertWarning, FireDetection, Station, Stroke } from "@/lib/types";
-import { colorFor, freshnessFor, slug, stationMarkerTitle, stationMarkerValue, valueOf, type ParamDef } from "@/lib/meteo";
+import { colorFor, freshnessFor, stationMarkerValue, valueOf, type ParamDef } from "@/lib/meteo";
 import { dpcTilePng } from "@/lib/dpcRadar";
 import type { RadarPoint } from "@/lib/radarPoint";
 import { Radar3D } from "@/lib/radar3d";
@@ -51,6 +51,69 @@ const FRESH_PRIORITY = { fresh: 0, stale: 1, historic: 2, unavailable: 3 } as co
 const NET_PRIORITY: Record<string, number> = { "aeronautica-militare": 0, "dpcn-sardegna": 1, ecowitt: 2, meteonetwork: 3, cedoc: 4 };
 const EMPTY = { type: "FeatureCollection" as const, features: [] as GeoJSON.Feature[] };
 const EMPTY_OVERLAY = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+const STATION_LAYER = "station-badges";
+
+function mixColor(foreground: string, background: string, foregroundWeight: number) {
+  const a = foreground.match(/^#([\da-f]{6})$/i)?.[1];
+  const b = background.match(/^#([\da-f]{6})$/i)?.[1];
+  if (!a || !b) return foreground;
+  const channels = [0, 2, 4].map((offset) => Math.round(
+    Number.parseInt(a.slice(offset, offset + 2), 16) * foregroundWeight
+    + Number.parseInt(b.slice(offset, offset + 2), 16) * (1 - foregroundWeight),
+  ));
+  return `#${channels.map((value) => value.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function stationBadgeCanvas(text: string, color: string, textColor: string, freshness: string, selected: boolean) {
+  const pixelRatio = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+  const fontSize = 14;
+  const badgeHeight = 26;
+  const padding = selected ? 4 : 3;
+  const canvas = document.createElement("canvas");
+  const measure = canvas.getContext("2d");
+  if (!measure) throw new Error("Canvas 2D non disponibile per i marker delle stazioni");
+  measure.font = `650 ${fontSize}px "DM Sans", sans-serif`;
+  const badgeWidth = Math.max(29, Math.ceil(measure.measureText(text).width + 16));
+  const width = badgeWidth + padding * 2;
+  const height = badgeHeight + padding * 2;
+  canvas.width = Math.ceil(width * pixelRatio);
+  canvas.height = Math.ceil(height * pixelRatio);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Canvas 2D non disponibile per i marker delle stazioni");
+  context.scale(pixelRatio, pixelRatio);
+
+  const muted = freshness === "stale" ? mixColor(color, "#0B0F17", 0.85)
+    : freshness === "historic" ? mixColor(color, "#1F2937", 0.82) : color;
+  const x = padding, y = padding;
+  context.shadowColor = "rgba(0,0,0,.42)";
+  context.shadowBlur = 3;
+  context.shadowOffsetY = 1;
+  context.beginPath();
+  context.roundRect(x, y, badgeWidth, badgeHeight, 7);
+  context.fillStyle = mixColor(muted, "#111827", 0.91);
+  context.fill();
+  context.shadowColor = "transparent";
+  context.lineWidth = 1;
+  context.strokeStyle = "rgba(255,255,255,.82)";
+  context.stroke();
+
+  if (selected) {
+    context.beginPath();
+    context.roundRect(x - 2, y - 2, badgeWidth + 4, badgeHeight + 4, 9);
+    context.lineWidth = 1.5;
+    context.strokeStyle = "#F8FAFC";
+    context.stroke();
+  }
+  context.font = `650 ${fontSize}px "DM Sans", sans-serif`;
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillStyle = textColor;
+  context.shadowColor = "rgba(0,0,0,.22)";
+  context.shadowBlur = 1;
+  context.shadowOffsetY = 1;
+  context.fillText(text, width / 2, height / 2, badgeWidth - 8);
+  return { image: context.getImageData(0, 0, canvas.width, canvas.height), pixelRatio };
+}
 
 interface Props {
   satelliteBounds: [number, number][] | null;
@@ -87,7 +150,7 @@ export default function MapView3D(props: Props) {
   const readyRef = useRef(false);
   const subLabelsRef = useRef<maplibregl.Marker[]>([]);
   const webcamsRef = useRef<maplibregl.Marker[]>([]);
-  const markersRef = useRef(new Map<string, { marker: maplibregl.Marker; signature: string; rank: number }>());
+  const markersRef = useRef(new Map<string, { iconId: string; signature: string; selected: boolean; lat: number; lon: number }>());
   const radarRef = useRef<Radar3D | null>(null);
   const radarPointRef = useRef<maplibregl.Marker | null>(null);
   const tokenRef = useRef(0);
@@ -123,11 +186,11 @@ export default function MapView3D(props: Props) {
           base: { type: "raster", tiles: tiles(b.url), tileSize: 256, attribution: b.attr, maxzoom: 19 },
           ...(b.labels ? { labels: { type: "raster" as const, tiles: tiles(b.labels), tileSize: 256, maxzoom: 19 } } : {}),
           terrain: { type: "raster-dem", url: "https://tiles.mapterhorn.com/tilejson.json" },
-          hill: { type: "raster-dem", url: "https://tiles.mapterhorn.com/tilejson.json" },
+          stations: { type: "geojson", data: EMPTY, promoteId: "id" },
         },
         layers: [
           { id: "base", type: "raster", source: "base" },
-          { id: "hillshade", type: "hillshade", source: "hill", paint: { "hillshade-exaggeration": 0.68, "hillshade-shadow-color": "#111820", "hillshade-highlight-color": "#f4f6ef", "hillshade-illumination-direction": 315, "hillshade-illumination-anchor": "viewport" } },
+          { id: "hillshade", type: "hillshade", source: "terrain", paint: { "hillshade-exaggeration": 0.68, "hillshade-shadow-color": "#111820", "hillshade-highlight-color": "#f4f6ef", "hillshade-illumination-direction": 315, "hillshade-illumination-anchor": "viewport" } },
           ...(b.labels ? [{ id: "labels", type: "raster" as const, source: "labels" }] : []),
         ],
       },
@@ -186,7 +249,22 @@ export default function MapView3D(props: Props) {
       m.addLayer({ id: "hydrometers-points", type: "circle", source: "hydrometers",
         paint: { "circle-radius": 8, "circle-color": ["get", "c"], "circle-stroke-color": "#ffffff",
           "circle-stroke-width": 1.8, "circle-opacity": 0.96 } });
+      m.addLayer({ id: STATION_LAYER, type: "symbol", source: "stations",
+        layout: {
+          "icon-image": ["get", "image"],
+          "icon-size": ["interpolate", ["linear"], ["zoom"], 2, 0.66, 6.99, 0.66, 7, 0.7, 8.99, 0.7, 9, 0.85, 18, 0.85],
+          "icon-anchor": "center", "icon-pitch-alignment": "viewport", "icon-rotation-alignment": "viewport",
+          "icon-allow-overlap": true, "icon-ignore-placement": true, "symbol-sort-key": ["get", "priority"],
+        },
+      });
+      m.on("click", STATION_LAYER, (e) => {
+        const id = String(e.features?.[0]?.properties?.id ?? "");
+        if (id) cb.current.onSelect(id);
+      });
+      m.on("mouseenter", STATION_LAYER, () => { m.getCanvas().style.cursor = "pointer"; });
+      m.on("mouseleave", STATION_LAYER, () => { m.getCanvas().style.cursor = ""; });
       m.on("click", "hydrometers-points", (e) => {
+        if (m.queryRenderedFeatures(e.point, { layers: [STATION_LAYER] }).length) return;
         const id = String(e.features?.[0]?.properties?.id ?? "");
         const station = cb.current.hydrometers?.find((s) => s.id === id);
         if (!station) return;
@@ -218,6 +296,7 @@ export default function MapView3D(props: Props) {
     m.on("resize", queueMarineVectors);
     m.on("click", (e) => {
       if ((e.originalEvent.target as HTMLElement).closest(".stn")) return;
+      if (m.getLayer(STATION_LAYER) && m.queryRenderedFeatures(e.point, { layers: [STATION_LAYER] }).length) return;
       // Non attivare l'interrogazione radar cliccando sugli idrometri ARPAS.
       if (m.getLayer("hydrometers-points") &&
           m.queryRenderedFeatures(e.point, { layers: ["hydrometers-points"] }).length) return;
@@ -247,7 +326,6 @@ export default function MapView3D(props: Props) {
       radarPointRef.current?.remove(); radarPointRef.current = null;
       radarRef.current?.destroy();
       radarRef.current = null;
-      markersRef.current.forEach(({ marker }) => marker.remove());
       markersRef.current.clear();
       subLabelsRef.current.forEach((x) => x.remove());
       subLabelsRef.current = [];
@@ -367,58 +445,68 @@ export default function MapView3D(props: Props) {
 
   function syncMarkers() {
     const m = mapRef.current;
-    if (!m) return;
+    if (!m || !readyRef.current) return;
     const p = cb.current.param, sel = cb.current.selectedId;
     const items = cb.current.stations
       .map((s) => ({ s, v: valueOf(s, p), f: freshnessFor(s, p) }))
       .filter((x) => x.v !== null && x.f !== "unavailable")
       .sort((a, b) => (b.s.id === sel ? 1 : 0) - (a.s.id === sel ? 1 : 0) || FRESH_PRIORITY[a.f] - FRESH_PRIORITY[b.f] ||
         (NET_PRIORITY[a.s.network] ?? 9) - (NET_PRIORITY[b.s.network] ?? 9));
+    const source = m.getSource("stations") as maplibregl.GeoJSONSource | undefined;
+    if (!source) return;
     const active = new Set(items.map(({ s }) => s.id));
-    for (const [id, entry] of markersRef.current) {
+    const removed: string[] = [];
+    for (const id of markersRef.current.keys()) {
       if (active.has(id)) continue;
-      entry.marker.remove();
+      removed.push(id);
       markersRef.current.delete(id);
     }
-    items.forEach(({ s, v, f }, rank) => {
+    const add: GeoJSON.Feature[] = [];
+    const update: Array<{
+      id: string;
+      newGeometry?: GeoJSON.Geometry;
+      addOrUpdateProperties?: Array<{ key: string; value: unknown }>;
+    }> = [];
+    items.forEach(({ s, v, f }) => {
       const color = v === null ? "#64748B" : colorFor(p, v);
       const textColor = stationMarkerTextColor(color);
       const text = stationMarkerValue(s, p, v);
-      const title = stationMarkerTitle(s, p, v);
-      const selectedClass = s.id === sel ? " stn-sel" : "";
-      const signature = `${text}|${color}|${textColor}|${f}|${selectedClass}|${title}|${s.lat}|${s.lon}`;
+      const selected = s.id === sel;
+      const iconId = markersRef.current.get(s.id)?.iconId ?? `station-badge:${s.id}`;
+      const signature = `${text}|${color}|${textColor}|${f}|${selected}`;
       const current = markersRef.current.get(s.id);
-      if (current) {
-        if (current.signature !== signature) {
-          const div = current.marker.getElement();
-          div.className = `stn stn-${f}${selectedClass}`;
-          div.style.setProperty("--c", color);
-          div.style.color = textColor;
-          div.dataset.testid = `station-marker-${slug(s.id)}`;
-          div.title = title;
-          div.textContent = text;
-          current.signature = signature;
-        }
-        if (current.rank !== rank) {
-          current.marker.getElement().style.zIndex = String(items.length - rank);
-          current.rank = rank;
-        }
-        const ll = current.marker.getLngLat();
-        if (ll.lng !== s.lon || ll.lat !== s.lat) current.marker.setLngLat([s.lon, s.lat]);
+      if (!current || current.signature !== signature) {
+        const { image, pixelRatio } = stationBadgeCanvas(text, color, textColor, f, selected);
+        if (m.hasImage(iconId)) m.updateImage(iconId, image);
+        else m.addImage(iconId, image, { pixelRatio });
+      }
+      if (!current) {
+        add.push({
+          type: "Feature", id: s.id,
+          geometry: { type: "Point", coordinates: [s.lon, s.lat] },
+          properties: { id: s.id, image: iconId, priority: selected ? 1 : 0 },
+        });
+        markersRef.current.set(s.id, { iconId, signature, selected, lat: s.lat, lon: s.lon });
         return;
       }
-      const div = document.createElement("div");
-      div.className = `stn stn-${f}${selectedClass}`;
-      div.style.setProperty("--c", color);
-      div.style.color = textColor;
-      div.dataset.testid = `station-marker-${slug(s.id)}`;
-      div.title = title;
-      div.textContent = text;
-      div.addEventListener("click", (e) => { e.stopPropagation(); cb.current.onSelect(s.id); });
-      const marker = new maplibregl.Marker({ element: div, anchor: "center" }).setLngLat([s.lon, s.lat]).addTo(m);
-      marker.getElement().style.zIndex = String(items.length - rank);
-      markersRef.current.set(s.id, { marker, signature, rank });
+      const changes: Array<{ key: string; value: unknown }> = [];
+      const geometryChanged = current.lat !== s.lat || current.lon !== s.lon;
+      if (current.selected !== selected) changes.push({ key: "priority", value: selected ? 1 : 0 });
+      if (current.signature !== signature) current.signature = signature;
+      if (geometryChanged) {
+        current.lat = s.lat;
+        current.lon = s.lon;
+      }
+      if (changes.length || geometryChanged) update.push({
+        id: s.id,
+        ...(geometryChanged ? { newGeometry: { type: "Point", coordinates: [s.lon, s.lat] } as GeoJSON.Point } : {}),
+        ...(changes.length ? { addOrUpdateProperties: changes } : {}),
+      });
+      current.selected = selected;
     });
+    if (add.length || update.length || removed.length) source.updateData({ add, update, remove: removed });
+    m.getContainer().dataset.stationCount = String(active.size);
+    m.getContainer().dataset.stationRenderer = "webgl-symbol";
     syncStationDensity();
   }
 
