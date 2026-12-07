@@ -59,6 +59,8 @@ async function scenario(name, viewport, mobile) {
   const errors = [];
   const mapErrors = [];
   const failedRequests = [];
+  const radarTileResponses = [];
+  const basemapResponses = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error" && /maplibre|radar|tile|webgl|map/i.test(message.text())) mapErrors.push(message.text());
@@ -66,6 +68,15 @@ async function scenario(name, viewport, mobile) {
   page.on("requestfailed", (request) => {
     if (/dpc-radar|mapterhorn|maplibre|opendata/i.test(request.url())) {
       failedRequests.push({ url: request.url(), error: request.failure()?.errorText });
+    }
+  });
+  page.on("response", (response) => {
+    const url = new URL(response.url());
+    if (url.hostname === "s3-prod-dpc-radar-webp-cache.s3.eu-south-1.amazonaws.com") {
+      radarTileResponses.push({ status: response.status(), url: response.url() });
+    }
+    if (url.hostname === "tiles.openfreemap.org" || url.hostname === "tiles.mapterhorn.com") {
+      basemapResponses.push({ host: url.hostname, status: response.status(), path: url.pathname });
     }
   });
   console.log("SCENARIO",name);
@@ -151,6 +162,8 @@ async function scenario(name, viewport, mobile) {
       mapErrors: document.querySelectorAll(".maplibregl-canvas-container").length,
       sourceErrors: [...document.querySelectorAll("[data-testid='timeline-player']")].map((e) => e.innerText),
       attribution: document.querySelector(".maplibregl-ctrl-attrib")?.textContent ?? null,
+      leafletAttribution: document.querySelector(".leaflet-control-attribution")?.textContent ?? null,
+      stationMarkers: document.querySelectorAll(".stn").length,
     }));
     console.log("RADAR 3D STATUS", name, JSON.stringify({
       player: await page.getByTestId("timeline-player").innerText(),
@@ -158,6 +171,8 @@ async function scenario(name, viewport, mobile) {
       errors: errors.slice(0, 8),
       mapErrors: mapErrors.slice(0, 12),
       failedRequests: failedRequests.slice(0, 12),
+      radarTileResponses: radarTileResponses.slice(0, 20),
+      basemapResponses: basemapResponses.slice(0, 20),
     }));
     throw error;
   }
