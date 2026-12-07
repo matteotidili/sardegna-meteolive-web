@@ -57,7 +57,17 @@ async function scenario(name, viewport, mobile) {
   });
   const page = await context.newPage();
   const errors = [];
+  const mapErrors = [];
+  const failedRequests = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" && /maplibre|radar|tile|webgl|map/i.test(message.text())) mapErrors.push(message.text());
+  });
+  page.on("requestfailed", (request) => {
+    if (/dpc-radar|mapterhorn|maplibre|opendata/i.test(request.url())) {
+      failedRequests.push({ url: request.url(), error: request.failure()?.errorText });
+    }
+  });
   console.log("SCENARIO",name);
   await page.goto(url + "?radar-smoke=" + Date.now(), { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.getByTestId("app-root").waitFor({ timeout: 30000 });
@@ -136,7 +146,19 @@ async function scenario(name, viewport, mobile) {
   try {
     await waitForFrame(65000);
   } catch (error) {
-    console.log("RADAR 3D STATUS", name, await page.getByTestId("timeline-player").innerText(), JSON.stringify(errors.slice(0, 8)));
+    const mapState = await page.evaluate(() => ({
+      canvases: document.querySelectorAll(".maplibregl-canvas").length,
+      mapErrors: document.querySelectorAll(".maplibregl-canvas-container").length,
+      sourceErrors: [...document.querySelectorAll("[data-testid='timeline-player']")].map((e) => e.innerText),
+      attribution: document.querySelector(".maplibregl-ctrl-attrib")?.textContent ?? null,
+    }));
+    console.log("RADAR 3D STATUS", name, JSON.stringify({
+      player: await page.getByTestId("timeline-player").innerText(),
+      mapState,
+      errors: errors.slice(0, 8),
+      mapErrors: mapErrors.slice(0, 12),
+      failedRequests: failedRequests.slice(0, 12),
+    }));
     throw error;
   }
   await clickFreeMapPoint(page, '[data-testid="map-canvas-3d"]');

@@ -19,6 +19,7 @@ async function scenario(name, viewport, mobile) {
   const page = await context.newPage();
   const errors = [];
   const maps = [];
+  const archiveResponses = [];
   const diagnostics = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => {
@@ -30,6 +31,17 @@ async function scenario(name, viewport, mobile) {
   page.on("request", (request) => {
     const u = new URL(request.url());
     if (u.hostname === "view.eumetsat.int" && u.searchParams.get("request") === "GetMap") maps.push(u);
+    // The browser consumes the Cloudflare archive first. On an archived hit,
+    // EUMETSAT is contacted by the Worker, so no browser-side GetMap exists.
+    if (u.hostname === "sardegna-meteolive-arome.matteotidili.workers.dev" && u.pathname.startsWith("/satellite-frame/")) {
+      archiveResponses.push({ url: u.href, status: null });
+    }
+  });
+  page.on("response", (response) => {
+    const u = new URL(response.url());
+    if (u.hostname !== "sardegna-meteolive-arome.matteotidili.workers.dev" || !u.pathname.startsWith("/satellite-frame/")) return;
+    const request = archiveResponses.findLast((entry) => entry.url === u.href && entry.status === null);
+    if (request) request.status = response.status();
   });
   await page.goto(site + "?diagnostica=satellite&satellite-smoke=" + Date.now(), { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.getByTestId("app-root").waitFor({ timeout: 30000 });
@@ -48,8 +60,12 @@ async function scenario(name, viewport, mobile) {
   const firstSrc = await firstFrame.getAttribute("src");
   assert.match(firstSrc || "", /^blob:/, name + ": il raster preparato deve essere visualizzato");
   assert.equal(await page.locator("img.leaflet-image-layer").count(), 1, name + ": deve restare un solo overlay satellitare");
-  assert.ok(maps.length >= 1, name + ": deve essere stata inviata una GetMap EUMETSAT");
-  assert.equal(maps[0].searchParams.get("width"), "2048", name + ": deve mantenere la risoluzione sorgente nativa");
+  assert.ok(archiveResponses.length >= 1, name + ": il frame deve passare dall’archivio Cloudflare");
+  const archiveHit = archiveResponses.some((response) => response.status >= 200 && response.status < 300);
+  const directFallback = maps.length > 0 && maps.every((u) => u.searchParams.get("width") === "2048");
+  assert.ok(archiveHit || directFallback,
+    name + ": serve una risposta valida dall’archivio Cloudflare o il fallback WMS nativo da 2048 px");
+  if (maps.length) assert.equal(maps[0].searchParams.get("width"), "2048", name + ": il fallback WMS deve mantenere la risoluzione nativa");
 
   const firstTime = await label.innerText();
   const slider = page.getByTestId("radar-timeline-slider");
@@ -59,7 +75,8 @@ async function scenario(name, viewport, mobile) {
     return labelText === arg.time && frames.length === 1 && frames[0].complete
       && frames[0].naturalWidth >= 2048 && frames[0].getAttribute("src") === arg.src;
   };
-  const firstMapTime = maps[0].searchParams.get("time");
+  const firstMapTime = maps[0]?.searchParams.get("time");
+  const firstArchiveUrl = archiveResponses[0].url;
   const startNeighbor = Date.now();
   await slider.press("ArrowLeft");
   await page.waitForFunction((arg) => {
@@ -72,13 +89,16 @@ async function scenario(name, viewport, mobile) {
   const neighborTime = await label.innerText();
   const neighborSrc = await page.locator("img.leaflet-image-layer").last().getAttribute("src");
 
-  const firstRequestCount = maps.filter((u) => u.searchParams.get("time") === firstMapTime).length;
+  const firstRequestCount = firstMapTime ? maps.filter((u) => u.searchParams.get("time") === firstMapTime).length : 0;
+  const firstArchiveRequestCount = archiveResponses.filter((entry) => entry.url === firstArchiveUrl).length;
   const startWarm = Date.now();
   await slider.press("ArrowRight");
   await page.waitForFunction(frameReady, { time: firstTime, src: firstSrc }, { timeout: 10000 });
   const warmScrubMs = Date.now() - startWarm;
-  assert.equal(maps.filter((u) => u.searchParams.get("time") === firstMapTime).length, firstRequestCount,
+  if (firstMapTime) assert.equal(maps.filter((u) => u.searchParams.get("time") === firstMapTime).length, firstRequestCount,
     name + ": il ritorno al frame già decodificato non deve inviare una nuova GetMap");
+  assert.equal(archiveResponses.filter((entry) => entry.url === firstArchiveUrl).length, firstArchiveRequestCount,
+    name + ": il ritorno al frame già decodificato non deve richiedere di nuovo il frame all’archivio");
 
   await slider.press("ArrowLeft");
   await page.waitForFunction((arg) => {
@@ -107,8 +127,10 @@ async function scenario(name, viewport, mobile) {
     neighbor_load_ms: neighborLoadMs,
     warm_scrub_ms: warmScrubMs,
     animation_step_ms: animationStepMs,
-    map_requests: maps.length,
-    native_width: maps[0].searchParams.get("width"),
+    direct_wms_fallbacks: maps.length,
+    archive_requests: archiveResponses.length,
+    archive_statuses: archiveResponses.map((response) => response.status),
+    native_width: maps[0]?.searchParams.get("width") ?? "archivio",
     raster: await firstFrame.evaluate((img) => ({ width: img.naturalWidth, height: img.naturalHeight })),
     cache: diagnostics.at(-1) ?? null,
     errors,
