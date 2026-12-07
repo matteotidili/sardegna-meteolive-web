@@ -313,6 +313,18 @@ export default function MapView(props: Props) {
       });
     } else {
       layers.push(L.tileLayer(b.url, { attribution: b.attr, maxZoom: 16, maxNativeZoom: 16, updateWhenZooming: true, keepBuffer: 3, subdomains: "abcd" }).addTo(m));
+      // Keep terrain readable when WebGL is unavailable. This low-opacity
+      // raster hillshade remains beneath Leaflet weather overlays and labels.
+      if (props.basemap === "dark" || props.basemap === "light" || props.basemap === "streets") {
+        layers.push(L.tileLayer(BASEMAPS.relief.url, {
+          attribution: BASEMAPS.relief.attr,
+          opacity: props.basemap === "streets" ? 0.12 : 0.18,
+          maxZoom: 16,
+          maxNativeZoom: 16,
+          updateWhenZooming: true,
+          keepBuffer: 3,
+        }).addTo(m));
+      }
       if (b.labels) layers.push(L.tileLayer(b.labels, { pane: "labels", maxZoom: 16, maxNativeZoom: 16, updateWhenZooming: true, keepBuffer: 3, subdomains: "abcd" }).addTo(m));
     }
     baseRef.current = layers;
