@@ -25,6 +25,7 @@ import { DEFAULT_CENTER, DEFAULT_ZOOM, MEDITERRANEAN_BOUNDS, mapControls, mapFit
 import { OPERA_TILE_BASE, operaStamp } from "@/lib/clientData";
 import { BOUNDARY_HALO, BOUNDARY_LINE, MUNICIPAL_LINE, MUNICIPAL_MIN_ZOOM, SUBREGION_LABEL_MIN_ZOOM, SUBREGION_LINE, bboxCenter, loadBoundaries, loadMunicipalities, loadSubregions } from "@/lib/boundaries";
 import { stationMarkerTextColor } from "@/lib/stationMarkerStyle";
+import { HILLSHADE_PAINT, VECTOR_BASE_ATTR, VECTOR_BASEMAPS } from "@/lib/vectorBasemaps";
 
 export type Basemap = "dark" | "satellite" | "light" | "streets" | "relief";
 export interface MapViewState { center: [number, number]; zoom: number }
@@ -103,7 +104,8 @@ const preloadedImageOverlay = L.imageOverlay as (
 export default function MapView(props: Props) {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const baseRef = useRef<L.TileLayer[]>([]);
+  const baseRef = useRef<L.Layer[]>([]);
+  const baseAttributionRef = useRef<string | null>(null);
   const markersRef = useRef<L.LayerGroup | null>(null);
   const stationMarkersRef = useRef(new Map<string, { marker: L.Marker; signature: string; rank: number }>());
   const radarRef = useRef<L.GridLayer | null>(null);
@@ -260,11 +262,61 @@ export default function MapView(props: Props) {
   useEffect(() => {
     const m = mapRef.current;
     if (!m) return;
+    let cancelled = false;
     baseRef.current.forEach((l) => l.remove());
+    baseRef.current = [];
+    if (baseAttributionRef.current) {
+      m.attributionControl.removeAttribution(baseAttributionRef.current);
+      baseAttributionRef.current = null;
+    }
     const b = BASEMAPS[props.basemap];
-    const layers = [L.tileLayer(b.url, { attribution: b.attr, maxZoom: 16, maxNativeZoom: 16, updateWhenZooming: true, keepBuffer: 3, subdomains: "abcd" }).addTo(m)];
-    if (b.labels) layers.push(L.tileLayer(b.labels, { pane: "labels", maxZoom: 16, maxNativeZoom: 16, updateWhenZooming: true, keepBuffer: 3, subdomains: "abcd" }).addTo(m));
+    const vectorStyle = VECTOR_BASEMAPS[props.basemap];
+    const supportsWebGL = (() => {
+      try {
+        const canvas = document.createElement("canvas");
+        return !!(canvas.getContext("webgl2") || canvas.getContext("webgl"));
+      } catch { return false; }
+    })();
+    const layers: L.Layer[] = [];
+    if (vectorStyle && supportsWebGL) {
+      // Keep the published raster visible while the lazy-loaded vector style and
+      // its first visible tiles arrive. The 3D-only MapLibre bundle stays lazy.
+      const fallback = L.tileLayer(b.url, { attribution: b.attr, maxZoom: 16, maxNativeZoom: 16, updateWhenZooming: true, keepBuffer: 3, subdomains: "abcd" }).addTo(m);
+      layers.push(fallback);
+      Promise.all([import("@maplibre/maplibre-gl-leaflet"), import("maplibre-gl/dist/maplibre-gl.css")]).then(([module]) => {
+        if (cancelled || mapRef.current !== m) return;
+        const layer = module.default({ style: vectorStyle, attributionControl: false, fadeDuration: 0 });
+        layer.addTo(m);
+        layers.push(layer);
+        baseAttributionRef.current = VECTOR_BASE_ATTR;
+        m.attributionControl.addAttribution(VECTOR_BASE_ATTR);
+        const gl = layer.getMaplibreMap();
+        gl.once("load", () => {
+          if (!m.hasLayer(layer) || gl.getSource("meteo-terrain")) return;
+          gl.addSource("meteo-terrain", {
+            type: "raster-dem", url: "https://tiles.mapterhorn.com/tilejson.json", tileSize: 512, encoding: "terrarium",
+          });
+          const styleLayers = gl.getStyle().layers;
+          const before = styleLayers.find((item) => item.id === "park")?.id
+            ?? styleLayers.find((item) => item.type !== "background" && item.type !== "raster")?.id;
+          gl.addLayer({
+            id: "meteo-hillshade", type: "hillshade", source: "meteo-terrain",
+            paint: HILLSHADE_PAINT,
+          }, before);
+          fallback.remove();
+        });
+        gl.on("error", (event) => {
+          if (!cancelled) console.warn("Cartografia vettoriale OpenFreeMap", event.error?.message ?? event);
+        });
+      }).catch((error: unknown) => {
+        if (!cancelled) console.warn("Cartografia vettoriale non disponibile; mantengo la mappa raster", error);
+      });
+    } else {
+      layers.push(L.tileLayer(b.url, { attribution: b.attr, maxZoom: 16, maxNativeZoom: 16, updateWhenZooming: true, keepBuffer: 3, subdomains: "abcd" }).addTo(m));
+      if (b.labels) layers.push(L.tileLayer(b.labels, { pane: "labels", maxZoom: 16, maxNativeZoom: 16, updateWhenZooming: true, keepBuffer: 3, subdomains: "abcd" }).addTo(m));
+    }
     baseRef.current = layers;
+    return () => { cancelled = true; };
   }, [props.basemap]);
 
   // administrative boundaries (original sources, white line + dark halo)
