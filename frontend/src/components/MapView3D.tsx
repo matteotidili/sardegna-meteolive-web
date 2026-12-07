@@ -168,24 +168,32 @@ export default function MapView3D(props: Props) {
       return;
     }
     mapRef.current = m;
-    m.getContainer().dataset.renderScale = String(fullPixelRatio);
-    m.on("movestart", () => {
-      if (restorePixelRatioTimer !== null) window.clearTimeout(restorePixelRatioTimer);
-      restorePixelRatioTimer = null;
-      if (fullPixelRatio > navigationPixelRatio && m.getPixelRatio() !== navigationPixelRatio) {
-        m.setPixelRatio(navigationPixelRatio);
-        m.getContainer().dataset.renderScale = String(navigationPixelRatio);
-      }
-    });
-    m.on("moveend", () => {
+    const mapContainer = m.getContainer();
+    mapContainer.dataset.renderScale = String(fullPixelRatio);
+    const restorePixelRatio = () => {
       if (restorePixelRatioTimer !== null) window.clearTimeout(restorePixelRatioTimer);
       restorePixelRatioTimer = window.setTimeout(() => {
         restorePixelRatioTimer = null;
         if (mapRef.current !== m || m.getPixelRatio() === fullPixelRatio) return;
         m.setPixelRatio(fullPixelRatio);
-        m.getContainer().dataset.renderScale = String(fullPixelRatio);
+        mapContainer.dataset.renderScale = String(fullPixelRatio);
       }, 250);
-    });
+    };
+    const lowerPixelRatio = () => {
+      if (restorePixelRatioTimer !== null) window.clearTimeout(restorePixelRatioTimer);
+      restorePixelRatioTimer = null;
+      if (fullPixelRatio > navigationPixelRatio && m.getPixelRatio() !== navigationPixelRatio) {
+        m.setPixelRatio(navigationPixelRatio);
+        mapContainer.dataset.renderScale = String(navigationPixelRatio);
+      }
+    };
+    const onWheel = () => {
+      lowerPixelRatio();
+      restorePixelRatio();
+    };
+    mapContainer.addEventListener("wheel", onWheel, { passive: true });
+    m.on("movestart", lowerPixelRatio);
+    m.on("moveend", restorePixelRatio);
     m.on("load", () => {
       readyRef.current = true;
       // terrain only after load: an easing frame before the DEM exists crashes MapLibre's elevation lookup
@@ -311,6 +319,7 @@ export default function MapView3D(props: Props) {
     };
     return () => {
       if (restorePixelRatioTimer !== null) window.clearTimeout(restorePixelRatioTimer);
+      mapContainer.removeEventListener("wheel", onWheel);
       readyRef.current = false;
       ++tokenRef.current;
       overlayLoadRef.current?.abort(); overlayLoadRef.current = null;
