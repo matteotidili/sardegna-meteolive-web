@@ -21,6 +21,12 @@ export interface ThermalAnalysis { metadata: ThermalMetadata; values: Record<The
 const RAW = "https://raw.githubusercontent.com/matteotidili/sardegna-meteolive-data/main/";
 const variableOrder: ThermalVariable[] = ["temp", "tmin", "tmax"];
 
+export function thermalBinaryUrl(file: string): string {
+  const name = file.split("/").at(-1);
+  if (!name || name === "." || name === "..") throw new Error("Nome file griglia non valido");
+  return `${RAW}data/thermal/${name}`;
+}
+
 export function decodeThermalBinary(metadata:ThermalMetadata,buffer:ArrayBuffer):ThermalAnalysis {
   if (metadata.schema !== 1 || metadata.crs !== "EPSG:32632" || metadata.shape?.length !== 2 || metadata.binary_layout?.bands?.length !== 7) throw new Error("Metadati mappa termica non validi");
   const [height,width] = metadata.shape; const count=height*width;
@@ -45,7 +51,7 @@ export async function fetchThermalAnalysis(): Promise<ThermalAnalysis> {
   const mres = await fetch(`${RAW}data/thermal/latest.json?poll=${poll}`, { cache: "no-store" });
   if (!mres.ok) throw new Error(`Catalogo mappe termiche HTTP ${mres.status}`);
   const metadata = await mres.json() as ThermalMetadata;
-  const bres = await fetch(`${RAW}${metadata.binary_layout?.file ?? ""}?poll=${poll}`, { cache: "no-store" });
+  const bres = await fetch(`${thermalBinaryUrl(metadata.binary_layout?.file ?? "")}?poll=${poll}`, { cache: "no-store" });
   if (!bres.ok) throw new Error(`Griglia termica HTTP ${bres.status}`);
   return decodeThermalBinary(metadata,await bres.arrayBuffer());
 }
