@@ -5,11 +5,13 @@ import { BrowserRouter } from 'react-router-dom'
 import './index.css'
 import App from './App.tsx'
 import { queryClient } from './lib/queryClient'
+import { PwaLifecycle } from './components/PwaLifecycle'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
+        <PwaLifecycle />
         <App />
       </BrowserRouter>
     </QueryClientProvider>

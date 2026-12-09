@@ -91,6 +91,8 @@ export interface StationsResponse {
   local_day: string;
   stations: Station[];
   networks: NetworkStatus[];
+  /** Client snapshot time when station data is shown offline; source timestamps remain untouched. */
+  offline_snapshot_at?: string;
 }
 
 export interface AlertWarning {

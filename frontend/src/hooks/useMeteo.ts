@@ -7,6 +7,24 @@ import {
 } from "@/lib/clientData";
 import type { PointValue, RadarFrames, Station, WindGrid } from "@/lib/types";
 import { fetchThermalAnalysis, fetchThermalContours } from "@/lib/thermalMaps";
+import { readStationSnapshot, STATION_SNAPSHOT_KEY, writeStationSnapshot } from "@/lib/offlineStations";
+
+async function getStationsWithOfflineFallback() {
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    try {
+      const cached = readStationSnapshot(localStorage.getItem(STATION_SNAPSHOT_KEY));
+      if (cached) return cached;
+    } catch { /* storage may be disabled in private browsing */ }
+  }
+  const data = await getStations();
+  if (typeof navigator !== "undefined" && navigator.onLine) {
+    try {
+      const updated = writeStationSnapshot(data, localStorage.getItem(STATION_SNAPSHOT_KEY));
+      if (updated) localStorage.setItem(STATION_SNAPSHOT_KEY, updated);
+    } catch { /* keep live observations available when storage is disabled or full */ }
+  }
+  return data;
+}
 
 export interface AromePointRequest {
   lat: number; lon: number; url: string; bounds: [number, number][];
@@ -35,7 +53,8 @@ export const useDemElevation = (s: Station | null) =>
 export const useStations = () =>
   useQuery({
     queryKey: ["stations"],
-    queryFn: getStations,
+    queryFn: getStationsWithOfflineFallback,
+    networkMode: "always",
     refetchInterval: 30_000,
     refetchOnWindowFocus: "always",
     refetchOnReconnect: "always",

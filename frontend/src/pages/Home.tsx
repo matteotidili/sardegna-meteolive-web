@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 17729)
+Total output lines: 954
+
 import { TERRITORY_GROUPS, EMPTY_TERRITORY_GROUPS, type TerritoryGroup } from "@/lib/boundaries";
 import { WEBCAMS } from "@/lib/webcams";
 import { useSatelliteStack } from "@/hooks/useSatelliteStack";
@@ -5,14 +8,12 @@ import { createSatellitePrefetchScheduler, satelliteCache, satellitePrefetchBudg
 import { preloadOverlayImage } from "@/lib/overlayImage";
 import { prefetchDpcFrame } from "@/lib/dpcRadar";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Layers, List, RefreshCw, Map as MapIcon, Plus, Minus, LocateFixed, Box, MonitorPlay, PanelLeftOpen, PanelLeftClose } from "lucide-react";
+import { List, RefreshCw, Map as MapIcon, Plus, Minus, LocateFixed, Box, MonitorPlay, PanelLeftOpen, PanelLeftClose, Grid2x2, Radar, Satellite, CloudSun, MoreHorizontal } from "lucide-react";
 import OpsClock from "@/components/OpsClock";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import MapView, { type Basemap, type MapViewState } from "@/components/MapView";
-import StationList from "@/components/StationList";
-import StationCard from "@/components/StationCard";
-import LayerPanel, { SAT_OPTIONS, type AnimLayer } from "@/components/LayerPanel";
+import { SAT_OPTIONS, type AnimLayer } from "@/lib/satelliteProducts";
 import TimelinePlayer from "@/components/TimelinePlayer";
 import AlertBanner from "@/components/AlertBanner";
 import HealthDialog from "@/components/HealthDialog";
@@ -40,8 +41,12 @@ import { useMarineCatalog, useMarineVectors } from "@/hooks/useMarine";
 import { marineImageUrl, type MarineForcing, type MarineModel, type MarineParameter } from "@/lib/marine";
 import { marineViewportBounds } from "@/lib/marineViewport";
 import { sampleThermalPoint, thermalBounds, thermalRasterUrl, type ThermalVariable } from "@/lib/thermalMaps";
+import { PwaInstallControls } from "@/components/PwaLifecycle";
 
 const MapView3D = lazy(() => import("@/components/MapView3D"));
+const StationList = lazy(() => import("@/components/StationList"));
+const StationCard = lazy(() => import("@/components/StationCard"));
+const LayerPanel = lazy(() => import("@/components/LayerPanel"));
 
 const BASEMAP_LABEL: Record<Basemap, string> = { dark: "Operativa scura", satellite: "Satellite", light: "Chiara", streets: "Stradale", relief: "Rilievo" };
 const DEFAULT_VIEW: MapViewState = { center: DEFAULT_CENTER, zoom: DEFAULT_ZOOM };
@@ -52,21 +57,19 @@ const satellitePrefetchScheduler = createSatellitePrefetchScheduler();
 export default function Home() {
   const isDesktop = useIsDesktop();
   const [basemap, setBasemap] = usePersistentState<Basemap>("basemap", "dark");
-  // Start every new page session with the station network and regional borders only.
-  // Layer toggles remain interactive, but previous visits do not reactivate overlays.
-  const [paramKey, setParamKey] = useState<ParamKey>("temp");
-  const [thermalEnabled, setThermalEnabled] = useState(false);
-  const [thermalVariable, setThermalVariableState] = useState<ThermalVariable>("temp");
-  const [thermalDisplay, setThermalDisplay] = useState<"stations"|"field"|"both">("both");
-  const [thermalOpacity, setThermalOpacity] = useState(0.72);
-  const [thermalContoursOn, setThermalContoursOn] = useState(true);
-  const [thermalInterval, setThermalInterval] = useState<"0.5"|"1"|"2">("1");
-  const [thermalConfidenceOn, setThermalConfidenceOn] = useState(false);
+  const [paramKey, setParamKey] = usePersistentState<ParamKey>("parameter", "temp");
+  const [thermalEnabled, setThermalEnabled] = usePersistentState("thermalEnabled", false);
+  const [thermalVariable, setThermalVariableState] = usePersistentState<ThermalVariable>("thermalVariable", "temp");
+  const [thermalDisplay, setThermalDisplay] = usePersistentState<"stations"|"field"|"both">("thermalDisplay", "both");
+  const [thermalOpacity, setThermalOpacity] = usePersistentState("thermalOpacity", 0.72);
+  const [thermalContoursOn, setThermalContoursOn] = usePersistentState("thermalContours", true);
+  const [thermalInterval, setThermalInterval] = usePersistentState<"0.5"|"1"|"2">("thermalInterval", "1");
+  const [thermalConfidenceOn, setThermalConfidenceOn] = usePersistentState("thermalConfidence", false);
   const [thermalPoint, setThermalPoint] = useState<{lat:number;lon:number}|null>(null);
-  const [networks, setNetworks] = useState<Record<string, boolean>>({});
+  const [networks, setNetworks] = usePersistentState<Record<string, boolean>>("networks", {});
   const [showIspraBuoys, setShowIspraBuoys] = useState<boolean>(false);
   const [showRonBuoys, setShowRonBuoys] = useState<boolean>(false);
-  const [anim, setAnim] = useState<AnimLayer>("none");
+  const [anim, setAnim] = usePersistentState<AnimLayer>("active-layer", "none");
   const [accumulation, setAccumulation] = useState<string | null>(null);
   const [aromeParam, setAromeParam] = usePersistentState<string>("aromeParam", AROME_PRECIP_KEY);
   const [marineModel, setMarineModel] = usePersistentState<MarineModel>("marineModel", "ww3");
@@ -136,6 +139,8 @@ export default function Home() {
   const [marineIdx, setMarineIdx] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [sheetSnap, setSheetSnap] = useState<"compact" | "middle" | "expanded">("middle");
+  const sheetTouchStart = useRef<number | null>(null);
   const renderer = useMemo(() => ({}), [mode3d, mode3d ? basemap : null]);
   const [readyFrame, setReadyFrame] = useState<{ renderer: object; key: string } | null>(null);
   const readyKey = readyFrame?.renderer === renderer ? readyFrame.key : "";
@@ -271,452 +276,7 @@ export default function Home() {
   // Keep a broad raster coverage so zooming out never exposes the rectangular
   // edge of a Sardinia-only WMS request. The WMS request stays stable across
   // zoom and pan, avoiding abrupt switches between differently sized rasters.
-  const satRenderBounds = useMemo(() => sat ? satelliteRegionBounds(sat.bounds) : null, [sat]);
-  const satDetailBounds = useMemo(() => sat
-    ? satelliteDetailBounds(sat.bounds, bbox, view.zoom) : null,
-  [sat, satProduct, bbox, view.zoom]);
-  const satUrls = useMemo(() => sat && satRenderBounds ? sat.frames.map((time) =>
-    satelliteStackUrl(satQ.catalogs.map((catalog) => {
-      const style = catalog.product === "sandwich" ? "mtg_fd_ir105_hrfi_style_02" : "";
-      const directIr = regionalSatelliteUrl(catalog.wms_url, catalog.layer, catalog.format, satRenderBounds, time, isDesktop, style);
-      const ir = satelliteArchiveUrl(catalog.layer, style, satRenderBounds, time, directIr, catalog.format) ?? directIr;
-      const visible = catalog.sandwich_visible;
-      const daylight = visible ? sandwichDaylight(time) : 0;
-      const directVisible = visible ? regionalSatelliteUrl(visible.wms_url, visible.layer, visible.format, satRenderBounds, time, isDesktop) : "";
-      const visibleUrl = visible ? satelliteArchiveUrl(visible.layer, "", satRenderBounds, time, directVisible, visible.format) ?? directVisible : "";
-      const url = visible && daylight > 0.02
-        ? satelliteSandwichUrl(visibleUrl, ir, daylight)
-        : ir;
-      return { url, opacity: satelliteOpacity[catalog.product] ?? 1 };
-    }))) : [], [sat, satRenderBounds, satQ.catalogs, satelliteOpacity, isDesktop]);
-  const satUrl = satUrls[sIdx];
-  const satDetailUrls = useMemo(() => {
-    if (!sat || !satDetailBounds) return [];
-    return sat.frames.map((time) => satelliteStackUrl(satQ.catalogs.map((catalog) => {
-      const style = catalog.product === "sandwich" ? "mtg_fd_ir105_hrfi_style_02" : "";
-      const directIr = regionalSatelliteUrl(catalog.wms_url, catalog.layer, catalog.format, satDetailBounds, time, isDesktop, style);
-      const ir = satelliteArchiveUrl(catalog.layer, style, satDetailBounds, time, directIr, catalog.format) ?? directIr;
-      const visible = catalog.sandwich_visible;
-      const daylight = visible ? sandwichDaylight(time) : 0;
-      const directVisible = visible ? regionalSatelliteUrl(visible.wms_url, visible.layer, visible.format, satDetailBounds, time, isDesktop) : "";
-      const visibleUrl = visible ? satelliteArchiveUrl(visible.layer, "", satDetailBounds, time, directVisible, visible.format) ?? directVisible : "";
-      const url = visible && daylight > 0.02
-        ? satelliteSandwichUrl(visibleUrl, ir, daylight)
-        : ir;
-      return { url, opacity: satelliteOpacity[catalog.product] ?? 1 };
-    })));
-  }, [sat, satDetailBounds, satQ.catalogs, satelliteOpacity, isDesktop]);
-  const satDetailUrl = satDetailUrls[sIdx] ?? null;
-  useEffect(() => {
-    if (!mode3d || !satUrl) return;
-    // Start the selected frame alongside the WebGL chunk, basemap and terrain.
-    const controller = new AbortController();
-    void satelliteCache.prepare(satUrl, controller.signal).catch(() => {});
-    return () => controller.abort();
-  }, [mode3d, satUrl]);
-  useEffect(() => {
-    if (!satDetailUrl) { setPreparedSatelliteDetail(""); return; }
-    if (satelliteCache.isPrepared(satDetailUrl)) { setPreparedSatelliteDetail(satDetailUrl); return; }
-    const controller = new AbortController();
-    void satelliteCache.prepare(satDetailUrl, controller.signal).then(() => {
-      if (!controller.signal.aborted) setPreparedSatelliteDetail(satDetailUrl);
-    }).catch(() => {});
-    return () => controller.abort();
-  }, [satDetailUrl]);
-  // Display one high-detail WMS image for the current viewport. Fetching both
-  // the panorama and the crop for every timestamp doubles upstream render work;
-  // the buffered crop covers the viewport and the previous frame stays mounted
-  // until its replacement has decoded.
-  const satFrameBounds = satDetailBounds ?? satRenderBounds;
-  const satFrameUrl = satDetailUrl ?? satUrl;
-  const satCandidate = sat && satFrameBounds && satFrameUrl ? {
-    url: satFrameUrl, bounds: satFrameBounds, warp: false, attribution: sat.attribution, group: "satellite",
-  } : null;
-  const [shownSatellite, setShownSatellite] = useState<{
-    renderer: object; overlay: NonNullable<typeof satCandidate>; time: string; label: string;
-  } | null>(null);
-  const shownSat = satProduct && shownSatellite?.renderer === renderer ? shownSatellite : null;
-  const [shownRadar, setShownRadar] = useState<{ renderer: object; product: string; time: string } | null>(null);
-  const displayedRadar = radarProduct && shownRadar?.renderer === renderer && shownRadar.product === radarProduct
-    ? shownRadar : null;
-  const selectSatellite = useCallback((index: number, direction = Math.sign(index - sIdx)) => {
-    if (!satFrames[index]) return;
-    setSatSelection({ time: satFrames[index], direction: direction || satSelection?.direction || -1 });
-    if (readyKey.startsWith("overlay-error:")) setReadyFrame(null);
-  }, [satFrames, sIdx, satSelection?.direction, readyKey]);
-  const marineFrames = marine?.frames ?? [];
-  const defaultMarineIdx = useMemo(() => {
-    const idx = marineFrames.findIndex((time) => Date.parse(time) >= Date.now());
-    return idx < 0 ? Math.max(0, marineFrames.length - 1) : idx;
-  }, [marineFrames]);
-  const mIdx = marineFrames.length ? Math.min(marineIdx ?? defaultMarineIdx, marineFrames.length - 1) : 0;
-  const marineTime = marineOn ? marineFrames[mIdx] ?? null : null;
-  const marineRenderCatalog = useMemo(() => marine ? { ...marine, bounds: marineViewportBounds(marine.bounds, bbox) } : undefined, [marine, bbox]);
-  const marineUrlAt = useCallback((idx: number) => marineRenderCatalog && marineFrames[idx]
-    ? marineImageUrl(marineRenderCatalog, marineParam, marineFrames[idx], isDesktop ? 1600 : 1100) : null,
-  [marineRenderCatalog, marineFrames, marineParam, isDesktop]);
-  const marineUrl = marineOn ? marineUrlAt(mIdx) : null;
-  const marineDirections = marineOn && marineModel === "ww3" && marineArrows;
-  const marineVectorsQ = useMarineVectors(marineTime, Math.round(view.zoom), marineDirections, marine?.run_time);
-  const marineGroup = marineUrl && marine ? `marine:${marine.model}:${marineParam}:${marine.forcing ?? ""}:${marine.run_time}` : null;
-  const aromeGroup = aromeUrl && arome ? `arome:${aromeParam}:${arome.run_time}` : null;
-  const modelGroup = marineGroup ?? aromeGroup;
-  const marineLabels = marine ? marineFrames.map((time) =>
-    `H+${String(Math.round((Date.parse(time) - Date.parse(marine.run_time)) / 3600000)).padStart(2, "0")} · ${fmtDayTime(time)}`) : [];
-  const aromeLabels = aromeFrames.map((f) => `H+${String(f.lead_hours).padStart(2, "0")} · ${fmtDayTime(f.valid_time)}`);
-  const overlay = marineUrl && marine
-    ? { url: marineUrl, bounds: marineRenderCatalog!.bounds, warp: false, attribution: marine.attribution,
-        group: marineGroup! }
-    : aromeUrl && arome
-    ? { url: aromeUrl, bounds: arome.bounds, warp: true, attribution: "AROME-France HD © Météo-France (Licence Ouverte 2.0)", group: aromeGroup! }
-    : satCandidate ?? shownSat?.overlay ?? null;
-  const [shownModel, setShownModel] = useState<{ renderer: object; group: string; label: string } | null>(null);
-  const displayedModelLabel = shownModel?.renderer === renderer && shownModel.group === modelGroup ? shownModel.label : null;
-  const onLayerReady = (key: string) => {
-    setReadyFrame({ renderer, key });
-    if (radarLayer && key === radarFrameKey(radarLayer)) setShownRadar({ renderer, ...radarLayer });
-    if (satCandidate && key === `overlay:${satCandidate.url}`) {
-      setShownSatellite({ renderer, overlay: satCandidate, time: satFrames[sIdx], label: sat!.label });
-      setSatellitePlaybackError(false);
-    }
-    if (modelGroup && overlay && key === `overlay:${overlay.url}`) {
-      setShownModel({ renderer, group: modelGroup, label: marineGroup ? marineLabels[mIdx] : aromeLabels[lIdx] });
-      const request = aromeFrameRequest.current;
-      if (aromeUrl && key === `overlay:${aromeUrl}` && request?.url === aromeUrl
-        && new URLSearchParams(window.location.search).get("diagnostica") === "arome") {
-        const milliseconds = Math.max(0, performance.now() - request.startedAt);
-        const rows = ((window as Window & { __AROME_FRAME_METRICS__?: { ms: number; url: string; time: string }[] }).__AROME_FRAME_METRICS__ ??= []);
-        rows.push({ ms: Math.round(milliseconds * 100) / 100, url: aromeUrl, time: aromeFrames[lIdx]?.valid_time ?? "" });
-        if (rows.length > 200) rows.splice(0, rows.length - 200);
-        const sorted = rows.map((row) => row.ms).sort((a, b) => a - b);
-        const percentile = (fraction: number) => sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * fraction) - 1)];
-        console.info("AROME frame-ready", JSON.stringify({
-          ms: rows.at(-1)?.ms, n: sorted.length,
-          median_ms: percentile(0.5), p95_ms: percentile(0.95),
-          cache: (performance.getEntriesByName(aromeUrl).at(-1) as PerformanceResourceTiming | undefined)?.transferSize === 0
-            ? "browser-cache-or-cross-origin-hidden" : "network-or-uncached",
-          valid_time: aromeFrames[lIdx]?.valid_time,
-        }));
-      }
-    }
-    if (satCandidate && key.endsWith(satCandidate.url) && new URLSearchParams(window.location.search).get("diagnostica") === "satellite") {
-      console.info("EUMETSAT", JSON.stringify({ frame: satFrames[sIdx], ...satelliteCache.snapshot() }));
-    }
-  };
-  const currentKey = radarLayer ? radarFrameKey(radarLayer) : overlay ? `overlay:${overlay.url}` : "";
-  const frameFailed = radarLayer ? readyKey === radarFrameErrorKey(radarLayer)
-    : !!overlay && readyKey === `overlay-error:${overlay.url}`;
-  const frameReady = (!satProduct || !!satCandidate) && currentKey !== "" && (readyKey === currentKey || frameFailed)
-    && (!satDetailUrl || preparedSatelliteDetail === satDetailUrl)
-    && (!marineDirections || !!marineVectorsQ.data || marineVectorsQ.isError || frameFailed);
-  useEffect(() => {
-    if (!satCandidate || !satDetailUrl || preparedSatelliteDetail !== satDetailUrl
-      || readyKey !== `overlay:${satCandidate.url}` || !sat) return;
-    setShownSatellite({ renderer, overlay: satCandidate, time: satFrames[sIdx], label: sat.label });
-  }, [satCandidate?.url, satDetailUrl, preparedSatelliteDetail, readyKey, renderer, sIdx, sat?.label]);
-  const visibleMarineVectors = marineDirections && marineUrl && readyKey === `overlay:${marineUrl}`
-    ? marineVectorsQ.data ?? null : null;
-
-  // AROME wind streamlines: only with the same run as the displayed AROME field, synced to its lead
-  const windMetaQ = useWindMeta(anim === "arome" && windOn && !mode3d);
-  const windMeta = windMetaQ.data;
-  const windRunOk = !!windMeta && !!arome && windMeta.run_time === arome.run_time;
-  const windFrame = windRunOk ? windMeta!.frames.find((f) => f.lead_hours === aromeFrames[lIdx]?.lead_hours) : undefined;
-  const gustParam = arome?.parameters.find((p) => p.key === "gust10");
-  const gustUrl = arome && windFrame
-    ? arome.product_url_template.replace("{parameter}", "gust10").replace("{lead}", String(windFrame.lead_hours).padStart(2, "0")) : null;
-  const windQ = useWindField(
-    anim === "arome" && windOn && !mode3d && windFrame ? windFrame.url : null,
-    windMeta?.grid,
-    anim === "arome" && windOn && !mode3d && windFrame ? gustUrl : null,
-    gustParam?.stops,
-    arome?.bounds,
-  );
-  const windWarning = !windOn || anim !== "arome" ? null
-    : windMetaQ.isError ? "Vettori vento non disponibili."
-    : windMeta && arome && !windRunOk ? `Vettori della corsa ${fmtTime(windMeta.run_time)} diversa dal campo AROME mostrato: linee non visualizzate.`
-    : windMeta && !windFrame ? "Scadenza senza vettori vento pubblicati." : windQ.isError ? "File vettoriale non valido." : null;
-
-  // reset timeline when the animated layer changes
-  useEffect(() => { setPlaying(false); setRadarIdx(null); }, [anim]);
-  useEffect(() => { if (!modelGroup) setShownModel(null); }, [modelGroup]);
-  useEffect(() => { if (!radarProduct) setShownRadar(null); }, [radarProduct]);
-  useEffect(() => {
-    if (!satProduct) { setSatSelection(null); setShownSatellite(null); setSatellitePlaybackError(false); }
-  }, [satProduct]);
-  // SRI is no longer offered as a display layer. Clear a saved selection from
-  // older sessions so it cannot remain active invisibly in the background.
-  useEffect(() => { if (anim === "radar-SRI") setAnim("none"); }, [anim, setAnim]);
-  useEffect(() => { if ((anim as string) === "icon2i") setAnim("none"); }, [anim, setAnim]);
-  // Il punto resta fisso durante l'animazione e la timeline. Fuori dal
-  // contesto radar il pannello non deve sovrapporsi agli altri layer.
-  useEffect(() => { if (!radarProduct) setRadarPoint(null); }, [radarProduct]);
-  useEffect(() => { setPlaying(false); setMarineIdx(null); }, [marineModel, marineParam, marineForcing, marine?.run_time]);
-
-  // Preload the next DPC scan's visible tiles through the same image cache as the layer.
-  useEffect(() => {
-    if (!radarProduct || radarProduct === "OPERA" || !radarFrames.length) return;
-    const controller = new AbortController();
-    const nextFrames = [1, 2].map((step) => radarFrames[(rIdx + step) % radarFrames.length]);
-    void Promise.allSettled(nextFrames.map((time) => prefetchDpcFrame(radarProduct, time, bbox ?? [48, 20, 35, 5])));
-    return () => controller.abort();
-  }, [radarProduct, radarFrames, rIdx, bbox]);
-
-  // Prepare the next frame before changing the selected timestamp.
-  useEffect(() => {
-    if (!playing || !frameReady) return;
-    let cancelled = false;
-    let timer: number | undefined;
-    const controller = new AbortController();
-    const marineNext = marineUrl ? (mIdx + 1) % marineFrames.length : -1;
-    const aromeNext = aromeUrl ? (lIdx + 1) % aromeFrames.length : -1;
-    const nextUrl = marineUrl ? marineUrlAt(marineNext) : aromeUrl ? aromeUrlAt(aromeNext) : null;
-    const satellitePlayback = !marineUrl && !aromeUrl && !radarLayer && satFrames.length > 1;
-    const prepare = async () => {
-      try {
-        if (marineUrl && nextUrl) await preloadOverlayImage(nextUrl, controller.signal);
-        else if (aromeUrl && nextUrl && arome) {
-          const projected = await mercatorImage(nextUrl, arome.bounds[0][0], arome.bounds[1][0]);
-          if (projected) await preloadOverlayImage(projected, controller.signal);
-        } else if (satellitePlayback) {
-          const frames = satDetailUrls.length ? satDetailUrls : satUrls;
-          const url = frames[(sIdx + 1) % frames.length];
-          if (url) await satelliteCache.prepare(url, controller.signal);
-        }
-        if (cancelled) return;
-        timer = window.setTimeout(() => {
-          if (cancelled) return;
-          if (marineUrl) setMarineIdx(marineNext);
-          else if (radarLayer) setRadarIdx((rIdx + 1) % radarFrames.length);
-          else if (aromeUrl) setLeadIdx(aromeNext);
-          else if (satellitePlayback) selectSatellite((sIdx + 1) % satFrames.length, 1);
-        }, Math.max(0, BASE_DELAY / speed));
-      } catch {
-        if (cancelled || controller.signal.aborted || !satellitePlayback) return;
-        // Keep the last valid image on screen, report the temporary source error
-        // in the fixed status slot, then skip this unavailable frame once.
-        setSatellitePlaybackError(true);
-        timer = window.setTimeout(() => {
-          if (cancelled) return;
-          selectSatellite((sIdx + 1) % satFrames.length, 1);
-        }, Math.max(BASE_DELAY, BASE_DELAY / speed));
-      }
-    };
-    void prepare();
-    return () => { cancelled = true; controller.abort(); if (timer !== undefined) window.clearTimeout(timer); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, frameReady, speed, rIdx, lIdx, sIdx, mIdx, currentKey, satUrls, satDetailUrls]);
-
-  // One shared priority scheduler serves scrubbing, playback and archive filling.
-  // It keeps in-flight WMS renders across index updates, reprioritizes queued work,
-  // and only aborts work when its product/viewport leaves the active archive.
-  const satelliteFrameUrls = satDetailUrls.length ? satDetailUrls : satUrls;
-  const satellitePrefetchScope = useMemo(() => satProduct ? JSON.stringify([
-    satProduct, satDetailBounds ?? satRenderBounds, isDesktop,
-    satQ.catalogs.map((catalog) => [catalog.wms_url, catalog.layer, catalog.format]),
-  ]) : "", [satProduct, satDetailBounds, satRenderBounds, isDesktop, satQ.catalogs]);
-  useEffect(() => {
-    const nav = navigator as Navigator & {
-      connection?: { saveData?: boolean; effectiveType?: string };
-      deviceMemory?: number;
-    };
-    const connection = nav.connection;
-    const conserve = connection?.saveData || /^(slow-)?2g$/.test(connection?.effectiveType ?? "");
-    const concurrency = satellitePrefetchBudget({
-      deviceMemoryGb: nav.deviceMemory,
-      smallViewport: window.matchMedia("(max-width: 700px)").matches,
-      saveData: !!conserve,
-      playing,
-    });
-    satellitePrefetchScheduler.update({
-      scope: satellitePrefetchScope,
-      urls: satelliteFrameUrls,
-      index: sIdx,
-      direction: satSelection?.direction ?? -1,
-      playing,
-      concurrency,
-    });
-  }, [satProduct, satellitePrefetchScope, satelliteFrameUrls, sIdx, satSelection?.direction, playing]);
-  useEffect(() => () => satellitePrefetchScheduler.cancel(), []);
-
-  useEffect(() => {
-    const active = aromePrefetching.current;
-    const prefetchOrder: number[] = [];
-    if (aromeFrames.length > 1) {
-      for (let distance = 1; distance < aromeFrames.length; distance++) {
-        prefetchOrder.push((lIdx + distance) % aromeFrames.length);
-        if (lIdx - distance >= 0) prefetchOrder.push(lIdx - distance);
-      }
-    }
-    const urls = anim === "arome" && arome && aromeFrames.length
-      ? prefetchOrder.map((index) => aromeUrlAt(index)).filter((url): url is string => !!url)
-      : [];
-    const wanted = new Set(urls);
-    for (const [url, controller] of active) {
-      if (!wanted.has(url)) { controller.abort(); active.delete(url); }
-    }
-    if (!arome) return;
-    for (const url of urls) {
-      if (active.has(url)) continue;
-      const controller = new AbortController();
-      active.set(url, controller);
-      // Prepare every available lead for the selected field, progressively.
-      // Keep the current frame interactive; queued work is cancelled when the
-      // run, parameter or playback selection changes.
-      aromePrefetchQueue.current = aromePrefetchQueue.current.then(async () => {
-        if (controller.signal.aborted) return;
-        await new Promise<void>((resolve) => {
-          const w = window as Window & { requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number };
-          if (w.requestIdleCallback) w.requestIdleCallback(() => resolve(), { timeout: 500 });
-          else window.setTimeout(resolve, 32);
-        });
-        if (controller.signal.aborted) return;
-        const projected = await mercatorImage(url, arome.bounds[0][0], arome.bounds[1][0]);
-        if (projected && !controller.signal.aborted) await preloadOverlayImage(projected, controller.signal);
-      }).catch(() => {}).finally(() => {
-        if (active.get(url) === controller) active.delete(url);
-      });
-    }
-  }, [anim, arome, aromeFrames.length, lIdx, aromeUrlAt]);
-  useEffect(() => () => {
-    for (const controller of aromePrefetching.current.values()) controller.abort();
-    aromePrefetching.current.clear();
-  }, []);
-
-  const pick = (s: Station) => {
-    setSelectedId(s.id);
-    setFlyTo({ lat: s.lat, lon: s.lon, seq: Date.now() });
-    if (!isDesktop) setSheet("none");
-  };
-
-  const aromeMeta = arome?.parameters.find((p) => p.key === aromeParam);
-  const aromePointStops = aromeParam === AROME_PRECIP_KEY ? arome?.hourly_precip_stops : aromeMeta?.stops;
-  const aromePointRequest = useMemo(() => {
-    if (!aromePoint || anim !== "arome" || !aromeUrl || readyKey !== `overlay:${aromeUrl}` || !arome || !aromePointStops?.length) return null;
-    return {
-      ...aromePoint, url: aromeUrl, bounds: arome.bounds, key: aromeParam,
-      label: aromeParam === AROME_PRECIP_KEY ? "Precipitazione oraria" : aromeMeta?.label ?? aromeParam,
-      unit: aromeParam === AROME_PRECIP_KEY ? "mm" : aromeMeta?.unit ?? "",
-      stops: aromePointStops,
-      leadHours: aromeFrames[lIdx]?.lead_hours ?? 0,
-      maskUrl: aromeParam === AROME_PRECIP_KEY
-        ? arome.product_url_template.replace("{parameter}", "t2m").replace("{lead}", String(aromeFrames[lIdx]?.lead_hours ?? 0).padStart(2, "0"))
-        : undefined,
-    };
-  }, [aromePoint, anim, aromeUrl, readyKey, arome, aromeParam, aromePointStops, aromeMeta, aromeFrames, lIdx]);
-  const aromePointQ = useAromePoint(aromePointRequest);
-  const satelliteLegend = useMemo<React.ReactNode>(() => {
-    if (satProduct === "sandwich") return undefined;
-    if (satProduct === "rdt") return <div className="text-[10px] text-slate-200"><span className="mr-1 inline-block h-3 w-3 border-2 border-red-500" />Contorni delle celle convettive identificate dal satellite · RDT (NWC SAF)</div>;
-    if (satProduct !== "cloudtype") return undefined;
-    return <details className="text-[10px] text-slate-200"><summary className="cursor-pointer">Legenda Cloud Type RGB · italiano</summary><div className="grid grid-cols-2 gap-1 py-2">{[
-      ["#df2929", "Cirri sottili; rosso più scuro sul mare"],
-      ["#ffee35", "Nubi spesse di ghiaccio; ghiaccio alla sommità"],
-      ["#6752b3", "Terra emersa (blu/viola)"],
-      ["#a4ecf2", "Nubi d’acqua basse e medie"],
-      ["#41964b", "Nubi a fase mista basse e medie"],
-      ["#ed58c1", "Nubi d’acqua alte e sottili; aranciate con ghiaccio"],
-      ["#ffffff", "Nubi d’acqua sopraffusa"],
-      ["#71ff28", "Neve e ghiaccio al suolo"],
-    ].map(([color, text]) => <div key={text} className="flex items-center gap-1"><span className="h-3 w-3 shrink-0 rounded" style={{ backgroundColor: color }} />{text}</div>)}</div><p>Colori indicativi · prodotto diurno.</p><a href="https://user.eumetsat.int/s3/eup-strapi-media/QG_Cloud_Type_RGB_ab06957dd1.pdf" target="_blank" rel="noreferrer">Guida EUMETSAT / EUMeTrain</a></details>;
-  }, [satProduct]);
-  const satelliteNote = useMemo(() => timelineSat
-    ? `${timelineSat.attribution} · Mediterraneo · passo ${timelineSat.step_minutes} min.${timelineSat.daytime_only ? " Prodotto diurno: di notte l'immagine è scura." : ""}`
-    : "", [timelineSat?.attribution, timelineSat?.step_minutes, timelineSat?.daytime_only]);
-  const satelliteStatus = satProduct && (satQ.isError || frameFailed || satellitePlaybackError) ? "Fonte satellitare temporaneamente non disponibile" : undefined;
-  const timeline = marineOn ? marine && marineUrl ? (
-    <TimelinePlayer
-      title={`${marine.model === "ww3" ? "WW3 MEDITA" : `SHYFEM · ${marine.forcing === "ICON" ? "ICON-2I" : marine.forcing}`} · ${MARINE_LABELS[marineParam].short} (${MARINE_LABELS[marineParam].unit})`}
-      labels={marineLabels}
-      index={mIdx} setIndex={setMarineIdx} playing={playing} setPlaying={setPlaying} speed={speed} setSpeed={setSpeed}
-      loading={!frameReady} displayedLabel={displayedModelLabel} legend={<MarineLegend parameter={marineParam} />}
-      note={`Corsa ${new Intl.DateTimeFormat("it-IT", { timeZone: "UTC", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(marine.run_time))} UTC · orari della timeline locali · ${marineFrames.length} scadenze pubblicate.${Date.now() - Date.parse(marine.run_time) > 36 * 3600000 ? " Corsa meno recente: verificare l’ora di emissione." : ""}${marineQ.isError ? " Aggiornamento non riuscito: ultima corsa verificata." : ""}${frameFailed ? " Fotogramma non caricato: resta l’ultimo caricato, se presente." : ""}${marineDirections && marineVectorsQ.isError ? " Direzioni delle onde non disponibili per questo orario." : ""}`}
-    >
-      <MarineAttribution catalog={marine} />
-    </TimelinePlayer>
-  ) : (
-    <div data-testid="marine-status" className="pointer-events-auto rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-xs text-slate-200">
-      {marineQ.isLoading ? "Verifica delle previsioni marine disponibili…" : "Previsioni marine momentaneamente non disponibili."}
-      {marineQ.isError && <button data-testid="marine-retry" onClick={() => void marineQ.refetch()} className="ml-2 text-sky-300 underline">Riprova</button>}
-    </div>
-  ) : radarLayer ? (
-    <TimelinePlayer
-      title={radarProduct === "OPERA" ? "Radar Europa EUMETNET OPERA · osservato" : `Radar DPC ${radarProduct} · osservato`}
-      labels={radarFrames.map((t) => fmtTime(t))}
-      index={rIdx} setIndex={setRadarIdx} playing={playing} setPlaying={setPlaying} speed={speed} setSpeed={setSpeed}
-      loading={!frameReady} displayedLabel={displayedRadar ? fmtTime(displayedRadar.time) : null} legend={radarProduct === "OPERA" ? <OperaLegend /> : <RadarLegend product={radarProduct!} />}
-      note={(radarProduct === "OPERA"
-        ? `Ultime 3 ore, passo 15 min, ${radarFrames.length} frame verificati. NIMBUS rain rate (Z–R Marshall–Palmer) · EUMETNET OPERA CC BY 4.0 · tiles RadarEU.`
-        : "Ultime 3 ore, passo 5 min. © Dipartimento della Protezione Civile.")
-        + (frameFailed ? " Fotogramma non caricato: resta visibile l’ultimo disponibile, se presente." : "")}
-    />
-  ) : aromeUrl && arome ? (
-    <TimelinePlayer
-      title={`AROME HD · previsione · ${aromeParam === AROME_PRECIP_KEY ? "precipitazione oraria" : aromeMeta?.label ?? aromeParam}`}
-      labels={aromeLabels}
-      index={lIdx} setIndex={setLeadIdx} playing={playing} setPlaying={setPlaying} speed={speed} setSpeed={setSpeed}
-      loading={!frameReady} displayedLabel={displayedModelLabel} legend={<AromeLegend meta={aromeMeta} isPrecip={aromeParam === AROME_PRECIP_KEY} hourlyPrecipStops={arome.hourly_precip_stops} />}
-      note={windQ.data && windOn && !mode3d ? `Flussi 10 m animati in base alle raffiche previste.${frameFailed ? " Frame non disponibile." : ""}` : frameFailed ? "Frame non disponibile." : undefined}
-    />
-  ) : satProduct && timelineSat ? (
-    <TimelinePlayer
-      title={`${timelineSat.label} · osservato`}
-      labels={satelliteLabels}
-      index={sIdx} setIndex={selectSatellite} playing={playing} setPlaying={setPlaying} speed={speed} setSpeed={setSpeed}
-      loading={false}
-      stable
-      status={satelliteStatus}
-      displayedLabel={shownSat ? `${fmtTime(shownSat.time)}${shownSat.label === timelineSat.label ? "" : ` · ${shownSat.label}`}` : null}
-      legend={satelliteLegend}
-      note={satelliteNote}
-    />
-  ) : satProduct && (satQ.isError || satQ.isLoading) ? (
-    <div className="pointer-events-auto rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-xs text-slate-300" data-testid="satellite-status">
-      {satQ.isLoading ? "Verifica dei frame EUMETSAT disponibili…" : "EUMETSAT: catalogo al momento indisponibile."}
-      {shownSat && <div>In vista {shownSat.label} · {fmtTime(shownSat.time)}</div>}
-    </div>
-  ) : radarProduct ? (
-    <div role="status" className="pointer-events-auto rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-xs text-slate-200" data-testid="radar-unavailable">
-      {radarQ.isError ? "Radar: ultimo prodotto non disponibile."
-        : radarNumericQ.isError ? "Radar: archivio dei valori puntuali non disponibile."
-        : radarQ.isLoading || radarNumericQ.isLoading ? "Radar: verifica dei fotogrammi e dei valori puntuali…"
-        : "Radar: nessun orario comune fra immagini e valori puntuali."}
-    </div>
-  ) : null;
-
-  const layerPanel = (
-    <LayerPanel thermalEnabled={thermalEnabled} setThermalEnabled={(value)=>{setThermalEnabled(value);if(value)setMode3d(false);if(!value)setThermalPoint(null);}}
-      thermalVariable={thermalVariable} setThermalVariable={setThermalVariable} thermalDisplay={thermalDisplay} setThermalDisplay={setThermalDisplay}
-      thermalOpacity={thermalOpacity} setThermalOpacity={setThermalOpacity} thermalContours={thermalContoursOn} setThermalContours={setThermalContoursOn}
-      thermalInterval={thermalInterval} setThermalInterval={setThermalInterval} thermalConfidence={thermalConfidenceOn} setThermalConfidence={setThermalConfidenceOn} thermalInfo={thermalInfo}
-      satellites={activeSatellites} toggleSatellite={toggleSatellite} satelliteOpacity={satelliteOpacity} setSatelliteOpacity={(key, value) => setSatelliteOpacity({ ...satelliteOpacity, [key]: value })} anim={anim} accumulation={accumulationProduct} setAccumulation={setAccumulation}
-      accumulationStatus={accumulationProduct ? accumulationQ.isFetching && !accumulationQ.data ? "Ricerca dell'ultimo prodotto DPC…" : accumulationQ.isError && !accumulationQ.data ? "Prodotto DPC temporaneamente non disponibile." : accumulationQ.data ? `Aggiornato: ${fmtDayTime(accumulationQ.data)} · Protezione Civile` : "" : ""}
-      setAnim={(next) => {
-      setAnim(next);
-      if (next !== "none") setAccumulation(null);
-      if (next === "marine" && anim !== "marine") requestAnimationFrame(() => mapControls.fitMediterranean());
-    }} aromeParam={aromeParam} setAromeParam={setAromeParam} arome={arome}
-      showIspraBuoys={showIspraBuoys} setShowIspraBuoys={(on) => {
-        setShowIspraBuoys(on);
-        if (on) setParamKey("water_temp_c");
-        else if (!showRonBuoys) setParamKey("temp");
-      }}
-      showRonBuoys={showRonBuoys} setShowRonBuoys={(on) => {
-        setShowRonBuoys(on);
-        if (on) setParamKey("water_temp_c");
-        else if (!showIspraBuoys) setParamKey("temp");
-      }}
-      marineControls={<MarineControls model={marineModel} onModel={(model) => {
-        setMarineModel(model); setMarineParameter(model === "shyfem" ? "wl" : "hs");
-      }} parameter={marineParam} onParameter={setMarineParameter} forcing={marineForcing} onForcing={setMarineForcing}
-        catalog={marine} loading={marineQ.isFetching} error={marineQ.isError} arrows={marineArrows} onArrows={setMarineArrows}
-        onMediterranean={() => { setSheet("none"); mapControls.fitMediterranean(); }}
-        onSardinia={() => { setSheet("none"); mapControls.fitSardinia(); }} />}
-      opacity={opacity} setOpacity={setOpacity} alerts={alertsOn} setAlerts={setAlertsOn}
-      webcams={webcamsOn} setWebcams={setWebcamsOn} webcamCount={WEBCAMS.length}
-      hydrometers={hydrometersOn} setHydrometers={setHydrometersOn} hydroStatus={hydroStatus}
-      wind={windOn} setWind={setWindOn} windWarning={windWarning}
-      is3d={mode3d} lightning={lightningOn} setLightning={setLightningOn} lightningStatus={lightning.status} strokeCount={lightning.strokes.length}
+  const satRenderBounds = useMemo(() => sat ? satelliteRegionBounds(sat.bounds) :…7729 tokens truncated…tning={setLightningOn} lightningStatus={lightning.status} strokeCount={lightning.strokes.length}
       liveWind={liveWindOn} setLiveWind={setLiveWindOn} liveWindSub={liveWindSub}
       stationArrows={stationArrowsOn} setStationArrows={setStationArrowsOn}
       arrowCount={visible.filter((s) => s.wind_kmh != null && s.wind_dir != null && s.freshness !== "unavailable").length}
@@ -724,8 +284,10 @@ export default function Home() {
       municipalities={municipalOn} setMunicipalities={setMunicipalOn}
       territories={territoriesOn} setTerritories={setTerritoriesOn} territoryGroups={territoryGroups}
       toggleTerritoryGroup={(id) => setTerritoryGroups(current => current.includes(id) ? current.filter(group => group !== id) : [...current, id])} />
+    </Suspense>
   );
   const stationList = (
+    <Suspense fallback={<div className="p-3 text-xs text-slate-400" role="status">Caricamento delle stazioni…</div>}>
     <StationList cedocStatus={stationsQ.data?.networks.find((n) => n.key === "cedoc")} stations={visible} param={param} selectedId={selectedId} onPick={pick} networks={networks}
       onToggleNetwork={(k) => setNetworks((n) => ({ ...n, [k]: n[k] === false }))}
       onSetAllNetworks={(enabled) => {
@@ -737,7 +299,16 @@ export default function Home() {
         if (!enabled) setSelectedId(null);
       }}
       counts={counts} loading={stationsQ.isLoading} />
+    </Suspense>
   );
+  const mobileActions = [
+    { key: "stations", label: "Stazioni", icon: List, active: sheet === "stations", run: () => { setSheetSnap("middle"); setSheet("stations"); } },
+    { key: "thermal", label: "Mappe", icon: Grid2x2, active: thermalEnabled, run: () => { setThermalEnabled((enabled) => !enabled); if (!thermalEnabled) setMode3d(false); if (thermalEnabled) setThermalPoint(null); } },
+    { key: "radar", label: "Radar", icon: Radar, active: !!radarProduct, run: () => { setAnim(anim === "radar-VMI" ? "none" : "radar-VMI"); setAccumulation(null); setPlaying(false); } },
+    { key: "satellite", label: "Satellite", icon: Satellite, active: !!satProduct, run: () => { if (satProduct) setSheet("layers"); else toggleSatellite("vis06"); } },
+    { key: "model", label: "Modelli", icon: CloudSun, active: anim === "arome", run: () => { setAnim(anim === "arome" ? "none" : "arome"); setPlaying(false); } },
+    { key: "more", label: "Altro", icon: MoreHorizontal, active: sheet === "layers", run: () => { setSheetSnap("middle"); setSheet("layers"); } },
+  ];
   const mapProps = {
     satelliteBounds: satProduct ? satDomainBounds ?? shownSat?.overlay.bounds ?? MEDITERRANEAN_BOUNDS : null,
     basemap, stations: visible, param, selectedId, onSelect: setSelectedId, radar: mapRadarLayer,
@@ -766,7 +337,7 @@ export default function Home() {
   );
 
   return (
-    <div data-testid="app-root" data-wall={wallOn ? "on" : "off"} className={cn("fixed inset-0 overflow-hidden bg-[#0B0F17]", wallOn && "wall")}>
+    <div data-testid="app-root" data-wall={wallOn ? "on" : "off"} className={cn("app-shell fixed inset-0 h-[100dvh] overflow-hidden bg-[#0B0F17]", wallOn && "wall")}>
       {mode3d
         ? <Suspense fallback={<div className="fixed inset-0 grid place-items-center text-sm text-slate-300" role="status">Caricamento vista 3D…</div>}>
           <MapView3D key={`3d-${basemap}`} {...mapProps} onUnavailable={() => setMode3d(false)} />
@@ -802,7 +373,7 @@ export default function Home() {
       )}
 
       {/* ---------- top HUD ---------- */}
-      <header className="pointer-events-none fixed inset-x-2 top-2 z-30 flex flex-col gap-2 md:inset-x-4 md:top-3">
+      <header className="pointer-events-none fixed inset-x-2 top-[calc(env(safe-area-inset-top)+0.5rem)] z-30 flex flex-col gap-2 md:inset-x-4 md:top-3">
         <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/90 px-2.5 py-2 shadow-2xl shadow-black/50 backdrop-blur-xl md:px-3">
           <div data-testid="app-header-brand" className="flex shrink-0 items-center gap-2 pr-1">
             <div className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-sky-500 to-cyan-700 font-heading text-sm font-bold text-white shadow-lg shadow-sky-900/50">SM</div>
@@ -866,7 +437,7 @@ export default function Home() {
             {layerPanel}
           </aside>}
           <aside className="fixed bottom-4 right-4 top-[124px] z-20 flex w-[340px] flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/92 shadow-2xl shadow-black/60 backdrop-blur-xl" data-testid="desktop-station-panel">
-            {selected && <StationCard station={selected} param={param} onClose={() => setSelectedId(null)} className="m-2 mb-0 shrink-0 rounded-xl" />}
+            {selected && <Suspense fallback={null}><StationCard station={selected} param={param} onClose={() => setSelectedId(null)} className="m-2 mb-0 shrink-0 rounded-xl" /></Suspense>}
             {stationList}
           </aside>
           <div className="fixed bottom-4 left-4 z-20 w-72">{legends}</div>
@@ -879,37 +450,45 @@ export default function Home() {
       {/* ---------- mobile ---------- */}
       {!isDesktop && (
         <>
-          <div className="fixed bottom-3 left-2 right-2 z-20 flex flex-col gap-2" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
-            {selected && <StationCard station={selected} param={param} onClose={() => setSelectedId(null)} className="max-h-[45vh] overflow-y-auto" />}
+          <div className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-2 right-2 z-20 flex flex-col gap-2" data-testid="mobile-map-controls">
+            {selected && <Suspense fallback={null}><StationCard station={selected} param={param} onClose={() => setSelectedId(null)} className="max-h-[45vh] overflow-y-auto" /></Suspense>}
             {timeline}
             {!selected && !timeline && <div className="self-start">{legends}</div>}
-            <div className="flex gap-2">
-              <Sheet open={sheet === "layers"} onOpenChange={(o) => setSheet(o ? "layers" : "none")}>
-                <SheetTrigger data-testid="mobile-layers-sheet-trigger" className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-slate-800 bg-slate-900/95 text-sm text-slate-100 shadow-xl backdrop-blur-xl active:scale-[.98]">
-                  <Layers className="size-4" /> Layer {anim !== "none" && <span className="size-1.5 rounded-full bg-sky-400" />}
-                </SheetTrigger>
-                <SheetContent side="bottom" className="max-h-[80vh] overflow-y-auto rounded-t-2xl border-slate-800 bg-slate-900 p-4 text-slate-100">
-                  <SheetHeader className="p-0 pb-2"><SheetTitle className="font-heading">Layer meteorologici</SheetTitle></SheetHeader>
-                  {layerPanel}
-                </SheetContent>
-              </Sheet>
-              <Sheet open={sheet === "stations"} onOpenChange={(o) => setSheet(o ? "stations" : "none")}>
-                <SheetTrigger data-testid="mobile-stations-sheet-trigger" className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-slate-800 bg-slate-900/95 text-sm text-slate-100 shadow-xl backdrop-blur-xl active:scale-[.98]">
-                  <List className="size-4" /> Stazioni <span className="font-num text-xs text-slate-400">{visible.length}</span>
-                </SheetTrigger>
-                <SheetContent side="bottom" className="flex h-[78vh] data-[side=bottom]:h-[78vh] flex-col rounded-t-2xl border-slate-800 bg-slate-900 p-0 text-slate-100">
-                  <SheetHeader className="px-4 pb-0 pt-4"><SheetTitle className="font-heading">Stazioni · {param.label}</SheetTitle></SheetHeader>
-                  {stationList}
-                </SheetContent>
-              </Sheet>
-            </div>
+            {sheet !== "none" && <Sheet open onOpenChange={(open) => { if (!open) setSheet("none"); }}>
+              <SheetContent side="bottom" data-testid="mobile-bottom-sheet" data-snap={sheetSnap} className={cn("mobile-bottom-sheet overflow-hidden rounded-t-2xl border-slate-800 bg-slate-900 p-0 text-slate-100", sheet === "stations" ? "flex flex-col" : "overflow-y-auto")}>
+                <div className="mobile-sheet-grab-zone px-4 pt-2" onTouchStart={(event) => { sheetTouchStart.current = event.touches[0]?.clientY ?? null; }} onTouchEnd={(event) => {
+                  const start = sheetTouchStart.current; const end = event.changedTouches[0]?.clientY ?? start;
+                  if (start === null || end === null || Math.abs(end - start) < 32) return;
+                  if (end < start) setSheetSnap((current) => current === "compact" ? "middle" : "expanded");
+                  else if (sheetSnap === "compact") setSheet("none");
+                  else setSheetSnap((current) => current === "expanded" ? "middle" : "compact");
+                }}>
+                  <div className="mx-auto h-1 w-10 rounded-full bg-slate-600" />
+                  <SheetHeader className="flex-row items-center justify-between p-0 py-3">
+                    <SheetTitle className="font-heading">{sheet === "stations" ? `Stazioni · ${param.label}` : "Layer meteorologici"}</SheetTitle>
+                    <div className="mr-9 flex gap-1" role="group" aria-label="Dimensione del pannello">
+                      {(["compact", "middle", "expanded"] as const).map((snap, index) => <button key={snap} type="button" aria-label={["Compatto", "Intermedio", "Espanso"][index]} aria-pressed={sheetSnap === snap} onClick={() => setSheetSnap(snap)} className={cn("size-7 rounded-md text-[10px]", sheetSnap === snap ? "bg-sky-700 text-white" : "text-slate-400 hover:bg-slate-800")}>{["½", "¾", "↗"][index]}</button>)}
+                    </div>
+                  </SheetHeader>
+                </div>
+                <div className={cn("thin-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]", sheet === "stations" && "px-0 pb-0")}>
+                  {sheet === "stations" ? stationList : <><PwaInstallControls />{layerPanel}</>}
+                </div>
+              </SheetContent>
+            </Sheet>}
           </div>
+          <nav className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-slate-800 bg-slate-950/98 px-1 pb-[env(safe-area-inset-bottom)] pt-1" aria-label="Navigazione principale" data-testid="mobile-bottom-nav">
+            {mobileActions.map(({ key, label, icon: Icon, active, run }) => <button key={key} type="button" data-testid={`mobile-nav-${key}`} title={key === "thermal" ? "Mappe interpolate" : label} aria-label={key === "thermal" ? "Mappe interpolate" : label} aria-pressed={active} onClick={run} className={cn("flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg text-slate-400 active:bg-slate-800", active && "text-sky-300")}>
+              <Icon className="size-[18px]" /><span className="text-[9px] font-medium leading-none">{label}</span>
+              {key === "stations" && <span className="sr-only">{visible.length} centraline visibili</span>}
+            </button>)}
+          </nav>
         </>
       )}
 
       {/* zoom controls */}
       <div className={cn("fixed z-20 flex flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900/90 shadow-xl backdrop-blur-xl",
-        isDesktop ? "right-[372px] top-[124px]" : "right-2 top-[118px]")}>
+        isDesktop ? "right-[372px] top-[124px]" : "right-2 top-[calc(env(safe-area-inset-top)+7.25rem)]")}>
         <button data-testid="map-zoom-in" aria-label="Zoom avanti" onClick={() => mapControls.zoomIn()} className="p-2 text-slate-300 transition-colors hover:bg-slate-800 hover:text-sky-300"><Plus className="size-4" /></button>
         <button data-testid="map-zoom-out" aria-label="Zoom indietro" onClick={() => mapControls.zoomOut()} className="border-t border-slate-800 p-2 text-slate-300 transition-colors hover:bg-slate-800 hover:text-sky-300"><Minus className="size-4" /></button>
         <button data-testid="map-reset-view" aria-label="Centra sulla Sardegna" onClick={() => mapControls.reset()} className="border-t border-slate-800 p-2 text-slate-300 transition-colors hover:bg-slate-800 hover:text-sky-300"><LocateFixed className="size-4" /></button>

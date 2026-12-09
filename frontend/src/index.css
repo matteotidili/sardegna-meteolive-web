@@ -99,8 +99,9 @@
     }
 }
 
-html, body, #root { height: 100%; overscroll-behavior: none; }
+html, body, #root { width: 100%; height: 100%; overflow: hidden; overscroll-behavior: none; }
 body { -webkit-font-smoothing: antialiased; }
+.app-shell { height: 100vh; height: 100dvh; min-height: 100svh; }
 
 /* Plain zeros, with equal-width digits in readings, times and legends. */
 .font-num { font-family: var(--font-sans); font-variant-numeric: lining-nums tabular-nums; font-feature-settings: "zero" 0; letter-spacing: -0.02em; }
@@ -202,6 +203,22 @@ input[type="range"].meteo-range::-moz-range-thumb {
 /* Big-screen operations-room mode: larger, more legible station badges */
 .wall .stn { height: 24px; padding: 0 9px; font-size: 13px; }
 .wall .subregions-label { font-size: 12px; }
+
+/* Touch-first controls: keep the map behind a compact, safe-area-aware app bar. */
+.mobile-bottom-nav { min-height: calc(3.35rem + env(safe-area-inset-bottom)); touch-action: manipulation; }
+.mobile-bottom-sheet { max-height: calc(100dvh - env(safe-area-inset-top) - .5rem); padding-bottom: env(safe-area-inset-bottom); }
+.mobile-bottom-sheet[data-snap="compact"] { height: 52dvh; }
+.mobile-bottom-sheet[data-snap="middle"] { height: 72dvh; }
+.mobile-bottom-sheet[data-snap="expanded"] { height: calc(100dvh - env(safe-area-inset-top) - .5rem); }
+.mobile-sheet-grab-zone { touch-action: pan-y; user-select: none; }
+@media (max-width: 640px) {
+  .leaflet-control-attribution { font-size: 8px !important; }
+  .satellite-timeline { padding: .6rem; }
+  .satellite-timeline .meteo-range { min-width: 2rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
 
 /* Measured station wind arrows */
 .wind-arrow { background: none; border: none; filter: drop-shadow(0 1px 2px rgba(0,0,0,.7)); cursor: pointer; }
