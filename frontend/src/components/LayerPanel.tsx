@@ -6,6 +6,7 @@ import { AROME_NOTES, AROME_PRECIP_KEY } from "@/lib/meteo";
 import type { LightningStatus } from "@/lib/lightning";
 import { cn } from "@/lib/utils";
 import { SUBREGIONS_CREDIT, TERRITORY_GROUPS, type TerritoryGroup } from "@/lib/boundaries";
+import type { ThermalVariable } from "@/lib/thermalMaps";
 
 export type AnimLayer = "none" | "radar-VMI" | "radar-SRI" | "radar-OPERA" | "arome" | "marine" | `sat-${string}`;
 
@@ -19,6 +20,14 @@ export const SAT_OPTIONS: { key: string; title: string; sub: string }[] = [
 ];
 
 interface Props {
+  thermalEnabled: boolean; setThermalEnabled: (value: boolean) => void;
+  thermalVariable: ThermalVariable; setThermalVariable: (value: ThermalVariable) => void;
+  thermalDisplay: "stations" | "field" | "both"; setThermalDisplay: (value: "stations" | "field" | "both") => void;
+  thermalOpacity: number; setThermalOpacity: (value: number) => void;
+  thermalContours: boolean; setThermalContours: (value: boolean) => void;
+  thermalInterval: "0.5" | "1" | "2"; setThermalInterval: (value: "0.5" | "1" | "2") => void;
+  thermalConfidence: boolean; setThermalConfidence: (value: boolean) => void;
+  thermalInfo: string;
   satellites: string[];
   toggleSatellite: (key: string) => void;
   satelliteOpacity: Record<string, number>;
@@ -132,6 +141,29 @@ export default function LayerPanel(p: Props) {
 
   return (
     <div className="space-y-3" data-testid="layer-panel">
+      <div className={SECTION}>Analisi osservativa</div>
+      <Toggle testid="layer-toggle-thermal-analysis" on={p.thermalEnabled} onClick={() => p.setThermalEnabled(!p.thermalEnabled)}
+        icon={<Grid2x2 className="size-4" />} title="Mappe interpolate" sub="Temperatura osservata · griglia UTM 1 km" />
+      {p.thermalEnabled && <div className="space-y-2 rounded-xl border border-sky-900/70 bg-slate-950/70 p-2.5" data-testid="thermal-controls">
+        <div className="grid grid-cols-3 gap-1" role="group" aria-label="Variabile termica">
+          {([["temp","Attuale"],["tmin","Minima"],["tmax","Massima"]] as const).map(([key,label])=><button key={key} type="button" aria-pressed={p.thermalVariable===key}
+            onClick={()=>p.setThermalVariable(key)} className={cn("rounded-md border px-1 py-1.5 text-[10px]",p.thermalVariable===key?"border-cyan-500 bg-cyan-950 text-cyan-100":"border-slate-700 bg-slate-900 text-slate-300")}>{label}</button>)}
+        </div>
+        <label className="block text-[10px] text-slate-400">Visualizzazione
+          <select aria-label="Visualizzazione mappa interpolata" value={p.thermalDisplay} onChange={e=>p.setThermalDisplay(e.target.value as Props["thermalDisplay"])} className="mt-1 h-8 w-full rounded-md border border-slate-700 bg-slate-900 px-2 text-xs text-slate-100">
+            <option value="stations">Soltanto centraline</option><option value="field">Soltanto campo</option><option value="both">Campo e centraline</option>
+          </select>
+        </label>
+        {(p.thermalDisplay!=="stations")&&<>
+          <label className="block text-[10px] text-slate-400">Opacità {Math.round(p.thermalOpacity*100)}%<input aria-label="Opacità campo interpolato" type="range" min="0.25" max="0.95" step="0.05" value={p.thermalOpacity} onChange={e=>p.setThermalOpacity(Number(e.target.value))} className="meteo-range mt-1 w-full" /></label>
+          <label className="flex items-center justify-between text-[10px] text-slate-300"><span>Isolinee</span><input aria-label="Attiva isolinee" type="checkbox" checked={p.thermalContours} onChange={e=>p.setThermalContours(e.target.checked)} /></label>
+          {p.thermalContours&&<label className="block text-[10px] text-slate-400">Intervallo isolinee
+            <select aria-label="Intervallo isolinee" value={p.thermalInterval} onChange={e=>p.setThermalInterval(e.target.value as Props["thermalInterval"])} className="mt-1 h-8 w-full rounded-md border border-slate-700 bg-slate-900 px-2 text-xs text-slate-100"><option value="0.5">0,5°C</option><option value="1">1°C</option><option value="2">2°C</option></select>
+          </label>}
+          <label className="flex items-center justify-between text-[10px] text-slate-300"><span>Supporto osservativo</span><input aria-label="Mostra supporto osservativo" type="checkbox" checked={p.thermalConfidence} onChange={e=>p.setThermalConfidence(e.target.checked)} /></label>
+        </>}
+        <p className="text-[10px] leading-snug text-slate-400" data-testid="thermal-info">{p.thermalInfo}</p>
+      </div>}
       <div className={SECTION}>Osservazioni radar</div>
       <Toggle testid="layer-toggle-radar-vmi" on={p.anim === "radar-VMI"} onClick={() => toggleAnim("radar-VMI")}
         icon={<Radar className="size-4" />} title="Radar DPC · VMI" sub="Massima riflettività verticale (dBZ)" />

@@ -44,6 +44,16 @@ export function StationLegend({ param, showHistoricDay }: { param: ParamDef; sho
   );
 }
 
+export function ThermalMapLegend({ title="Temperatura interpolata" }: { title?: string }) {
+  const low=TEMP_GRADIENT[0].value,high=TEMP_GRADIENT[TEMP_GRADIENT.length-1].value;
+  const gradient=TEMP_GRADIENT.map(({value,color})=>`${color} ${((value-low)/(high-low)*100).toFixed(2)}%`).join(", ");
+  return <div data-testid="thermal-map-legend" className="pointer-events-auto rounded-xl border border-slate-800 bg-slate-900/90 px-2.5 py-2 text-slate-100 shadow-xl backdrop-blur-xl">
+    <div className="mb-1 flex items-center justify-between gap-3 text-[10px] uppercase tracking-[0.14em] text-slate-300"><span>{title}</span><span className="normal-case text-cyan-300">°C · stima</span></div>
+    <div className="h-2.5 rounded-md border border-white/10" style={{background:`linear-gradient(90deg,${gradient})`}} role="img" aria-label="Palette termica condivisa con le centraline, da meno 15 a 50 gradi Celsius" />
+    <div className="mt-1 flex justify-between font-num text-[9px] text-slate-300">{[-15,-5,0,10,20,30,40,45,50].map(v=><span key={v}>{v}</span>)}</div>
+  </div>;
+}
+
 const rgb = (c: number[]) => `rgb(${c.join(",")})`;
 
 export function AromeLegend({ meta, isPrecip, hourlyPrecipStops }: {
