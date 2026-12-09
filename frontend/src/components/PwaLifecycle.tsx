@@ -30,7 +30,7 @@ export function PwaLifecycle() {
   return (
     <>
       {registration?.waiting && (
-        <div className="fixed inset-x-3 top-[calc(env(safe-area-inset-top)+4.25rem)] z-[70] flex items-center justify-between gap-3 rounded-xl border border-sky-700 bg-slate-950/95 px-3 py-2 text-xs text-white shadow-xl" role="status" data-testid="pwa-update-prompt">
+        <div className="fixed inset-x-3 top-[calc(env(safe-area-inset-top)+9.5rem)] z-[70] flex items-center justify-between gap-3 rounded-xl border border-sky-700 bg-slate-950/95 px-3 py-2 text-xs text-white shadow-xl" role="status" data-testid="pwa-update-prompt">
           <span>È disponibile una nuova versione.</span>
           <button type="button" className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg bg-sky-600 px-3 font-medium" onClick={() => registration.waiting?.postMessage({ type: "SKIP_WAITING" })}>
             <RefreshCw className="size-3.5" /> Aggiorna
