@@ -1,3 +1,4 @@
+import { TERRITORY_GROUPS, EMPTY_TERRITORY_GROUPS, type TerritoryGroup } from "@/lib/boundaries";
 import { WEBCAMS } from "@/lib/webcams";
 import { useSatelliteStack } from "@/hooks/useSatelliteStack";
 import { createSatellitePrefetchScheduler, satelliteCache, satellitePrefetchBudget, satelliteStackUrl, satelliteSandwichUrl, sandwichDaylight } from "@/lib/satelliteImages";
@@ -79,6 +80,8 @@ export default function Home() {
   const [boundariesOn, setBoundariesOn] = useState<boolean>(true);
   const [subregionsOn, setSubregionsOn] = useState<boolean>(false);
   const [municipalOn, setMunicipalOn] = useState<boolean>(false);
+  const [territoriesOn, setTerritoriesOn] = useState(false);
+  const [territoryGroups, setTerritoryGroups] = useState<TerritoryGroup[]>(() => TERRITORY_GROUPS.map(group => group.id));
   const [liveWindOn, setLiveWindOn] = useState<boolean>(false);
   const liveWindQ = useLiveWind(liveWindOn && !mode3d);
   const [stationArrowsOn, setStationArrowsOn] = usePersistentState<boolean>("stationArrows", true);
@@ -686,7 +689,9 @@ export default function Home() {
       stationArrows={stationArrowsOn} setStationArrows={setStationArrowsOn}
       arrowCount={visible.filter((s) => s.wind_kmh != null && s.wind_dir != null && s.freshness !== "unavailable").length}
       boundaries={boundariesOn} setBoundaries={setBoundariesOn} subregions={subregionsOn} setSubregions={setSubregionsOn}
-      municipalities={municipalOn} setMunicipalities={setMunicipalOn} />
+      municipalities={municipalOn} setMunicipalities={setMunicipalOn}
+      territories={territoriesOn} setTerritories={setTerritoriesOn} territoryGroups={territoryGroups}
+      toggleTerritoryGroup={(id) => setTerritoryGroups(current => current.includes(id) ? current.filter(group => group !== id) : [...current, id])} />
   );
   const stationList = (
     <StationList cedocStatus={stationsQ.data?.networks.find((n) => n.key === "cedoc")} stations={visible} param={param} selectedId={selectedId} onPick={pick} networks={networks}
@@ -714,7 +719,7 @@ export default function Home() {
     hydrometers: hydrometersOn ? hydrometersQ.data ?? null : null,
     alerts: alertsOn && !alertsQ.isError ? alertsQ.data?.warnings ?? null : null,
     strokes: lightningOn ? lightning.strokes : null, initialView: view, onViewChange: setView, onBounds: setBbox, flyTo, boundaries: boundariesOn,
-    subregions: subregionsOn, municipalities: municipalOn, marineVectors: visibleMarineVectors,
+    subregions: subregionsOn, municipalities: municipalOn, territoryGroups: territoriesOn ? territoryGroups : EMPTY_TERRITORY_GROUPS, marineVectors: visibleMarineVectors,
   };
   const legends = (
     <>

@@ -4,7 +4,7 @@ import { satelliteBoundsArea, satelliteMinZoom } from "@/lib/satelliteView";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { BASEMAPS, type Basemap, type MapViewState } from "@/components/MapView";
-import { BOUNDARY_HALO, BOUNDARY_LINE, MUNICIPAL_LINE, MUNICIPAL_MIN_ZOOM, SUBREGION_LABEL_MIN_ZOOM, SUBREGION_LINE, labelPoints, loadBoundaries, loadMunicipalities, loadSubregions } from "@/lib/boundaries";
+import { BOUNDARY_HALO, BOUNDARY_LINE, TERRITORY_HALO, TERRITORY_LINE, filterCompetenceTerritories, type TerritoryGroup, MUNICIPAL_LINE, MUNICIPAL_MIN_ZOOM, SUBREGION_LABEL_MIN_ZOOM, SUBREGION_LINE, labelPoints, loadBoundaries, loadMunicipalities, loadSubregions } from "@/lib/boundaries";
 import type { AlertWarning, FireDetection, Station, Stroke } from "@/lib/types";
 import { colorFor, freshnessFor, stationMarkerValue, valueOf, type ParamDef } from "@/lib/meteo";
 import { dpcTilePng } from "@/lib/dpcRadar";
@@ -105,6 +105,7 @@ interface Props {
   boundaries: boolean;
   subregions: boolean;
   municipalities: boolean;
+  territoryGroups: readonly TerritoryGroup[];
 }
 
 export default function MapView3D(props: Props) {
@@ -224,6 +225,9 @@ export default function MapView3D(props: Props) {
         return { type: "raster", url, tileSize: 256, maxzoom: 7, bounds: opera ? [-15, 30, 28, 55] : [5, 35, 20, 48],
           attribution: opera ? "EUMETNET OPERA NIMBUS · CC BY 4.0" : "Radar © Dipartimento della Protezione Civile" };
       }, (key) => cb.current.onLayerReady(key));
+      m.addSource("competence", { type: "geojson", data: EMPTY });
+      m.addLayer({ id: "competence-halo", type: "line", source: "competence", layout: { visibility: "none" }, paint: { "line-color": TERRITORY_HALO.color, "line-width": TERRITORY_HALO.weight, "line-opacity": TERRITORY_HALO.opacity } });
+      m.addLayer({ id: "competence-line", type: "line", source: "competence", layout: { visibility: "none" }, paint: { "line-color": TERRITORY_LINE.color, "line-width": TERRITORY_LINE.weight, "line-opacity": TERRITORY_LINE.opacity } });
       m.addSource("municipal", { type: "geojson", data: EMPTY });
       m.addLayer({ id: "municipal-line", type: "line", source: "municipal", minzoom: MUNICIPAL_MIN_ZOOM - 1, paint: { "line-color": MUNICIPAL_LINE.color, "line-width": MUNICIPAL_LINE.weight, "line-opacity": MUNICIPAL_LINE.opacity } });
       m.addSource("subregions", { type: "geojson", data: EMPTY });
@@ -371,7 +375,7 @@ export default function MapView3D(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [satelliteBoundsKey]);
 
-  function syncAll() { syncMarkers(); syncOverlay(); syncSatelliteDetail(); syncRadar(); syncRadarPoint(); syncGeo(); syncHydro(); syncWebcams(); syncBounds(); syncSubregions(); syncMunicipal(); syncMarineVectors(); }
+  function syncAll() { syncMarkers(); syncOverlay(); syncSatelliteDetail(); syncRadar(); syncRadarPoint(); syncGeo(); syncHydro(); syncWebcams(); syncBounds(); syncSubregions(); syncMunicipal(); syncCompetence(); syncMarineVectors(); }
 
   function queueMarineVectors() {
     if (marineRafRef.current) return;
@@ -425,6 +429,18 @@ export default function MapView3D(props: Props) {
     if (!m) return;
     const show = cb.current.subregions && m.getZoom() >= SUBREGION_LABEL_MIN_ZOOM; // same 3D threshold as the original app
     subLabelsRef.current.forEach((mk) => (show ? mk.addTo(m) : mk.remove()));
+  }
+
+  function syncCompetence() {
+    const m = mapRef.current;
+    if (!m || !readyRef.current) return;
+    setVis(["competence-halo", "competence-line"], cb.current.territoryGroups.length > 0);
+    if (!cb.current.territoryGroups.length) return;
+    loadMunicipalities().then(fc => {
+      if (mapRef.current !== m || !readyRef.current) return;
+      (m.getSource("competence") as maplibregl.GeoJSONSource | undefined)?.setData(
+        filterCompetenceTerritories(fc, cb.current.territoryGroups));
+    }).catch(e => console.warn("Territori di competenza", e));
   }
 
   function syncMunicipal() {
@@ -751,6 +767,7 @@ export default function MapView3D(props: Props) {
   useEffect(syncHydro, [props.hydrometers]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(syncBounds, [props.boundaries]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(syncSubregions, [props.subregions]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(syncCompetence, [props.territoryGroups]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(syncMunicipal, [props.municipalities]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const m = mapRef.current;

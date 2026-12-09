@@ -5,7 +5,7 @@ import type { AromeResponse } from "@/lib/types";
 import { AROME_NOTES, AROME_PRECIP_KEY } from "@/lib/meteo";
 import type { LightningStatus } from "@/lib/lightning";
 import { cn } from "@/lib/utils";
-import { SUBREGIONS_CREDIT } from "@/lib/boundaries";
+import { SUBREGIONS_CREDIT, TERRITORY_GROUPS, type TerritoryGroup } from "@/lib/boundaries";
 
 export type AnimLayer = "none" | "radar-VMI" | "radar-SRI" | "radar-OPERA" | "arome" | "marine" | `sat-${string}`;
 
@@ -61,6 +61,10 @@ interface Props {
   setSubregions: (b: boolean) => void;
   municipalities: boolean;
   setMunicipalities: (b: boolean) => void;
+  territories: boolean;
+  setTerritories: (b: boolean) => void;
+  territoryGroups: readonly TerritoryGroup[];
+  toggleTerritoryGroup: (id: TerritoryGroup) => void;
   marineControls: React.ReactNode;
   showIspraBuoys: boolean;
   setShowIspraBuoys: (on: boolean) => void;
@@ -259,6 +263,14 @@ export default function LayerPanel(p: Props) {
         title="Confini amministrativi" sub="Regioni italiane e Corsica" />
       <Toggle testid="layer-toggle-municipalities" on={p.municipalities} onClick={() => p.setMunicipalities(!p.municipalities)} icon={<Grid2x2 className="size-4" />}
         title="Confini comunali" sub="377 comuni sardi · visibili da zoom 9" />
+      <Toggle testid="layer-toggle-territories" on={p.territories} onClick={() => p.setTerritories(!p.territories)} icon={<MapIcon className="size-4 text-amber-400" />}
+        title="Territori di competenza" sub="Nuoro, Monserrato, Capoterra e Unione del Sulcis" />
+      {p.territories && <div className="space-y-1.5 rounded-lg border border-amber-500/30 bg-slate-950/40 p-2.5" data-testid="territory-groups">
+        {TERRITORY_GROUPS.map(group => <label key={group.id} className="flex items-center gap-2 text-xs text-slate-200">
+          <input type="checkbox" className="accent-amber-400" data-testid={`territory-${group.id}`} checked={p.territoryGroups.includes(group.id)} onChange={() => p.toggleTerritoryGroup(group.id)} />
+          <span>{group.label}{group.id === "sulcis" ? " · 12 comuni" : ""}</span>
+        </label>)}
+      </div>}
       <Toggle testid="layer-toggle-subregions" on={p.subregions} onClick={() => p.setSubregions(!p.subregions)} icon={<Landmark className="size-4" />}
         title="Subregioni storiche" sub="Limiti storico-geografici indicativi" />
       {p.subregions && (

@@ -23,7 +23,7 @@ import { lightningColor } from "@/lib/lightning";
 import { fetchHydroHistory, hydroColor, hydroFmtLevel, hydroPopupHtml, type HydroStation } from "@/lib/hydro";
 import { DEFAULT_CENTER, DEFAULT_ZOOM, MEDITERRANEAN_BOUNDS, mapControls, mapFitPadding } from "@/lib/mapControls";
 import { OPERA_TILE_BASE, operaStamp } from "@/lib/clientData";
-import { BOUNDARY_HALO, BOUNDARY_LINE, MUNICIPAL_LINE, MUNICIPAL_MIN_ZOOM, SUBREGION_LABEL_MIN_ZOOM, SUBREGION_LINE, bboxCenter, loadBoundaries, loadMunicipalities, loadSubregions } from "@/lib/boundaries";
+import { BOUNDARY_HALO, BOUNDARY_LINE, TERRITORY_HALO, TERRITORY_LINE, filterCompetenceTerritories, type TerritoryGroup, MUNICIPAL_LINE, MUNICIPAL_MIN_ZOOM, SUBREGION_LABEL_MIN_ZOOM, SUBREGION_LINE, bboxCenter, loadBoundaries, loadMunicipalities, loadSubregions } from "@/lib/boundaries";
 import { stationMarkerTextColor } from "@/lib/stationMarkerStyle";
 import { HILLSHADE_PAINT, VECTOR_BASE_ATTR, VECTOR_BASEMAPS } from "@/lib/vectorBasemaps";
 
@@ -91,6 +91,7 @@ interface Props {
   boundaries: boolean;
   subregions: boolean;
   municipalities: boolean;
+  territoryGroups: readonly TerritoryGroup[];
 }
 
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -156,6 +157,8 @@ export default function MapView(props: Props) {
     m.createPane("municipal").style.zIndex = "360";
     m.getPane("municipal")!.style.pointerEvents = "none";
     m.createPane("subregions").style.zIndex = "375";
+    m.createPane("competence").style.zIndex = "377";
+    m.getPane("competence")!.style.pointerEvents = "none";
     m.createPane("sublabels").style.zIndex = "395";
     m.getPane("sublabels")!.style.pointerEvents = "none";
     m.createPane("alerts").style.zIndex = "380";
@@ -408,6 +411,23 @@ export default function MapView(props: Props) {
     m.on("zoomend", sync);
     return () => { alive = false; m.off("zoomend", sync); };
   }, [props.municipalities]);
+
+  // Independent competence outlines, visible even at the regional zoom.
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!m || !props.territoryGroups.length) return;
+    let alive = true;
+    let layer: L.LayerGroup | undefined;
+    loadMunicipalities().then(fc => {
+      if (!alive || mapRef.current !== m) return;
+      const selected = filterCompetenceTerritories(fc, props.territoryGroups);
+      const opts = (style: typeof TERRITORY_LINE) => ({
+        pane: "competence", interactive: false, style: () => ({ ...style, fill: false }),
+      });
+      layer = L.layerGroup([L.geoJSON(selected, opts(TERRITORY_HALO)), L.geoJSON(selected, opts(TERRITORY_LINE))]).addTo(m);
+    }).catch(e => console.warn("Territori di competenza", e));
+    return () => { alive = false; layer?.remove(); };
+  }, [props.territoryGroups]);
 
   // fly to
   const flySeqRef = useRef(props.flyTo?.seq ?? 0); // ignore a fly request that predates this mount

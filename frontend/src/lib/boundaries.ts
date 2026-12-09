@@ -11,6 +11,28 @@ export const BOUNDARY_HALO = { color: "#06111c", weight: 3.6, opacity: 0.74 };
 export const BOUNDARY_LINE = { color: "#f7fbff", weight: 1.3, opacity: 0.94 };
 export const SUBREGION_LINE = { color: "#28d1d9", weight: 2.2, opacity: 0.92 };
 export const MUNICIPAL_LINE = { color: "#cbd5e1", weight: 0.8, opacity: 0.7 };
+export const TERRITORY_LINE = { color: "#ffb52e", weight: 2.5, opacity: 1 };
+export const TERRITORY_HALO = { color: "#17212b", weight: 4.5, opacity: 0.9 };
+// Cadastral codes match the existing municipal GeoJSON. Union membership:
+// https://www.unionecomunisulcis.it/ (official list of municipalities).
+export const TERRITORY_GROUPS = [
+  { id: "nuoro", label: "Nuoro", codes: ["F979"] },
+  { id: "monserrato", label: "Monserrato", codes: ["F383"] },
+  { id: "capoterra", label: "Capoterra", codes: ["B675"] },
+  { id: "sulcis", label: "Unione dei Comuni del Sulcis", codes: [
+    "B745", "E022", "M270", "F991", "G446", "M291",
+    "G922", "G287", "M209", "I182", "L337", "M278",
+  ] },
+] as const;
+export type TerritoryGroup = typeof TERRITORY_GROUPS[number]["id"];
+export const EMPTY_TERRITORY_GROUPS: TerritoryGroup[] = [];
+
+export function filterCompetenceTerritories(fc: GeoJSON.FeatureCollection, selected: readonly TerritoryGroup[]): GeoJSON.FeatureCollection {
+  const codes = new Set<string>(TERRITORY_GROUPS.filter(group => selected.includes(group.id)).flatMap(group => [...group.codes]));
+  return { type: "FeatureCollection", features: fc.features.filter(feature =>
+    (feature.geometry?.type === "Polygon" || feature.geometry?.type === "MultiPolygon") &&
+    codes.has(String(feature.properties?.com_catasto_code ?? ""))) };
+}
 /** Leaflet zoom levels (3D uses zoom - 1). */
 export const SUBREGION_LABEL_MIN_ZOOM = 7.8;
 export const MUNICIPAL_MIN_ZOOM = 9;
