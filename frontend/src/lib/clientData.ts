@@ -11,6 +11,8 @@ import type {
   WindGrid, WindMeta,
 } from "@/lib/types";
 
+import { stationDisplayName } from "@/lib/stationNames";
+
 export const DATA_BASE = "https://raw.githubusercontent.com/matteotidili/sardegna-meteolive-data/main/";
 const AROME_NUMERIC_PROXY = (import.meta.env.VITE_AROME_NUMERIC_PROXY ?? "").replace(/\/$/, "");
 const RADAR_API = "https://radar-api.protezionecivile.it";
@@ -82,7 +84,7 @@ function normalize(raw: Json, network: string, now: Date, today: string, rainOnl
   const g = (field: string, key: string) => (rainOnly && !field.startsWith("rain") ? null : avail[key] === false || avail[field] === false || (parsedLast !== null && last === null) ? null : num(raw[field]));
   const s: Station = {
     id: `${network}:${raw.station_id ?? raw.icao ?? raw.name}`,
-    name: String(raw.name ?? "Senza nome"), network, lat, lon,
+    name: stationDisplayName(raw, network), source_name: String(raw.name ?? ""), network, lat, lon,
     elev: num(raw.elev), elev_source: num(raw.elev) !== null ? "rete" : null,
     temp: g("temp", "temp"), tmin: g("tmin", "temp"), tmax: g("tmax", "temp"),
     tmin_provisional: (raw.tmin_provisional as boolean) ?? null, tmax_provisional: (raw.tmax_provisional as boolean) ?? null,
@@ -730,7 +732,7 @@ export async function getStationHistory(s: Station, _signal?: AbortSignal): Prom
   {
     // daily_counter_timeseries_v1 (rain 48 h chain): [epoch_min, rain_today_tenths]
     const rs = ((rain.data?.series ?? {}) as Record<string, number[][]>);
-    const series = rs[key] ?? rs[`${s.network}|${s.name}`] ?? [];
+    const series = rs[key] ?? rs[`${s.network}|${s.source_name ?? s.name}`] ?? [];
     for (const [m, r10] of series) { const t = m * 60000; if (t >= cut && t <= Date.now() && at(t).rain === null) at(t).rain = r10 / 10; }
     if (series.length) rainSource = rainSource ? `${rainSource}, rain_history.json` : "rain_history.json";
   }

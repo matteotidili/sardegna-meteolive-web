@@ -16,6 +16,8 @@ export interface CedocMeasurement {
 export interface Station {
   id: string;
   name: string;
+  /** Original source label for legacy history lookups, never used as a title. */
+  source_name?: string;
   network: string;
   lat: number;
   lon: number;
