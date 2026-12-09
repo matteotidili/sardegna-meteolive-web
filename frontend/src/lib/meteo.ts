@@ -22,14 +22,24 @@ export interface ParamDef {
 // Colori continui per temperatura, Tmin e Tmax: gli stessi nodi
 // alimentano sia i marker sia il gradiente della legenda.
 export const TEMP_GRADIENT = [
-  { value: -10, color: "#1D4ED8" },
-  { value: 0, color: "#3B82F6" },
-  { value: 8, color: "#06B6D4" },
-  { value: 15, color: "#10B981" },
-  { value: 22, color: "#84CC16" },
-  { value: 28, color: "#EAB308" },
-  { value: 35, color: "#F97316" },
-  { value: 42, color: "#EF4444" },
+  { value: -15, color: "#7926B3" },
+  { value: -12, color: "#5831BB" },
+  { value: -10, color: "#353BB8" },
+  { value: -5, color: "#1265D9" },
+  { value: 0, color: "#35AFF4" },
+  { value: 5, color: "#64D9EE" },
+  { value: 10, color: "#42C5A0" },
+  { value: 15, color: "#9BD44A" },
+  { value: 18, color: "#D6E34B" },
+  { value: 20, color: "#F5ED55" },
+  { value: 25, color: "#FFD12F" },
+  { value: 30, color: "#FF9626" },
+  { value: 35, color: "#F45222" },
+  { value: 40, color: "#DB202B" },
+  { value: 42.5, color: "#EC3871" },
+  { value: 45, color: "#F45BA2" },
+  { value: 48, color: "#F48AC7" },
+  { value: 50, color: "#FFB2DF" },
 ] as const;
 const TEMP: RampStop[] = TEMP_GRADIENT.map(({ value, color }) => ({ max: value, color, label: String(value) }));
 export const RAIN_GRADIENT = [
@@ -127,9 +137,11 @@ export function colorFor(p: ParamDef, v: number): string {
 }
 
 export function gradientColor(v: number, stops: readonly { value: number; color: string }[], logarithmic = false): string {
+  if (!Number.isFinite(v)) return "#64748B";
   if (v <= stops[0].value) return stops[0].color;
   for (let i = 1; i < stops.length; i++) {
     const a = stops[i - 1], b = stops[i];
+    if (v === b.value) return b.color;
     if (v <= b.value) {
       const t = logarithmic ? (Math.log1p(v) - Math.log1p(a.value)) / (Math.log1p(b.value) - Math.log1p(a.value)) : (v - a.value) / (b.value - a.value);
       const ca = [1, 3, 5].map((k) => parseInt(a.color.slice(k, k + 2), 16));
