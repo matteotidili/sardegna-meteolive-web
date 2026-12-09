@@ -16,8 +16,8 @@ import LayerPanel, { SAT_OPTIONS, type AnimLayer } from "@/components/LayerPanel
 import TimelinePlayer from "@/components/TimelinePlayer";
 import AlertBanner from "@/components/AlertBanner";
 import HealthDialog from "@/components/HealthDialog";
-import { AromeLegend, DpcAccumulationLegend, LightningLegend, LiveWindLegend, OperaLegend, RadarLegend, StationLegend } from "@/components/Legends";
-import { useAlerts, useAromeComplete, useAromePoint, useDpcAccumulation, useRadar, useRain48, useStations, useWindField, useWindMeta } from "@/hooks/useMeteo";
+import { AromeLegend, DpcAccumulationLegend, LightningLegend, LiveWindLegend, OperaLegend, RadarLegend, StationLegend, ThermalMapLegend } from "@/components/Legends";
+import { useAlerts, useAromeComplete, useAromePoint, useDpcAccumulation, useRadar, useRain48, useStations, useWindField, useWindMeta, useThermalAnalysis, useThermalContours } from "@/hooks/useMeteo";
 import { useIsDesktop, usePersistentState } from "@/hooks/usePersistentState";
 import { AROME_PRECIP_KEY, NETWORK_META, networkGroup, PARAMS, PARAM_BY_KEY, fmtDayTime, fmtTime, stationParameterLabel, type ParamKey } from "@/lib/meteo";
 import { mercatorImage } from "@/lib/mercator";
@@ -39,6 +39,7 @@ import { useHydrometers } from "@/lib/hydro";
 import { useMarineCatalog, useMarineVectors } from "@/hooks/useMarine";
 import { marineImageUrl, type MarineForcing, type MarineModel, type MarineParameter } from "@/lib/marine";
 import { marineViewportBounds } from "@/lib/marineViewport";
+import { sampleThermalPoint, thermalBounds, thermalRasterUrl, type ThermalVariable } from "@/lib/thermalMaps";
 
 const MapView3D = lazy(() => import("@/components/MapView3D"));
 
@@ -54,6 +55,14 @@ export default function Home() {
   // Start every new page session with the station network and regional borders only.
   // Layer toggles remain interactive, but previous visits do not reactivate overlays.
   const [paramKey, setParamKey] = useState<ParamKey>("temp");
+  const [thermalEnabled, setThermalEnabled] = useState(false);
+  const [thermalVariable, setThermalVariableState] = useState<ThermalVariable>("temp");
+  const [thermalDisplay, setThermalDisplay] = useState<"stations"|"field"|"both">("both");
+  const [thermalOpacity, setThermalOpacity] = useState(0.72);
+  const [thermalContoursOn, setThermalContoursOn] = useState(true);
+  const [thermalInterval, setThermalInterval] = useState<"0.5"|"1"|"2">("1");
+  const [thermalConfidenceOn, setThermalConfidenceOn] = useState(false);
+  const [thermalPoint, setThermalPoint] = useState<{lat:number;lon:number}|null>(null);
   const [networks, setNetworks] = useState<Record<string, boolean>>({});
   const [showIspraBuoys, setShowIspraBuoys] = useState<boolean>(false);
   const [showRonBuoys, setShowRonBuoys] = useState<boolean>(false);
@@ -135,6 +144,25 @@ export default function Home() {
 
   const param = PARAM_BY_KEY[paramKey] ?? PARAMS[0];
   const stationsQ = useStations();
+  const thermalQ = useThermalAnalysis(thermalEnabled);
+  const contourPath = thermalEnabled && thermalDisplay !== "stations" && thermalContoursOn
+    ? thermalQ.data?.metadata.contours?.[thermalVariable]?.[thermalInterval] ?? null : null;
+  const thermalContoursQ = useThermalContours(contourPath);
+  const thermalFieldUrl = useMemo(() => thermalQ.data && thermalEnabled && thermalDisplay !== "stations"
+    ? thermalRasterUrl(thermalQ.data,thermalVariable) : null,[thermalQ.data,thermalEnabled,thermalDisplay,thermalVariable]);
+  const thermalConfidenceUrl = useMemo(() => thermalQ.data && thermalEnabled && thermalConfidenceOn && thermalDisplay !== "stations"
+    ? thermalRasterUrl(thermalQ.data,thermalVariable,true) : null,[thermalQ.data,thermalEnabled,thermalConfidenceOn,thermalDisplay,thermalVariable]);
+  const thermalLayer = useMemo(() => thermalQ.data && thermalFieldUrl ? {
+    url:thermalFieldUrl,bounds:thermalBounds(thermalQ.data.metadata),confidenceUrl:thermalConfidenceUrl,
+    contours:thermalContoursOn ? thermalContoursQ.data ?? null : null,
+  } : null,[thermalQ.data,thermalFieldUrl,thermalConfidenceUrl,thermalContoursOn,thermalContoursQ.data]);
+  const thermalSample = useMemo(() => thermalPoint && thermalQ.data
+    ? sampleThermalPoint(thermalQ.data,thermalVariable,thermalPoint.lat,thermalPoint.lon) : null,[thermalPoint,thermalQ.data,thermalVariable]);
+  const setThermalVariable = (value:ThermalVariable) => {setThermalVariableState(value);setParamKey(value);setThermalPoint(null);};
+  const thermalInfo = thermalQ.isLoading ? "Caricamento della griglia e dei metadati…"
+    : thermalQ.isError ? "Analisi non disponibile; le osservazioni delle stazioni restano operative."
+    : thermalQ.data ? `${thermalQ.data.metadata.observations.filter(o=>o.values[thermalVariable]!=null).length} osservazioni${thermalVariable!=="temp"?` · ${thermalQ.data.metadata.observations.filter(o=>o.values[thermalVariable]!=null&&o.extrema_kind==="strumentale dichiarato dal provider").length} dichiarate dal provider, ${thermalQ.data.metadata.observations.filter(o=>o.values[thermalVariable]!=null&&o.extrema_kind!=="strumentale dichiarato dal provider").length} campionate/parziali`:""} · riferimento ${fmtTime(thermalQ.data.metadata.reference_time)} · generata ${fmtTime(thermalQ.data.metadata.generated_at)} · ${thermalQ.data.metadata.methods_selected[thermalVariable].replaceAll("_"," ")}${thermalQ.isFetching?" · aggiornamento in corso":""}`
+    : "Attiva la modalità per caricare l’ultima analisi pubblicata.";
   const alertsQ = useAlerts();
   const radarProduct = anim.startsWith("radar-") ? anim.slice(6) : null;
   const radarQ = useRadar(radarProduct);
@@ -657,7 +685,11 @@ export default function Home() {
   ) : null;
 
   const layerPanel = (
-    <LayerPanel satellites={activeSatellites} toggleSatellite={toggleSatellite} satelliteOpacity={satelliteOpacity} setSatelliteOpacity={(key, value) => setSatelliteOpacity({ ...satelliteOpacity, [key]: value })} anim={anim} accumulation={accumulationProduct} setAccumulation={setAccumulation}
+    <LayerPanel thermalEnabled={thermalEnabled} setThermalEnabled={(value)=>{setThermalEnabled(value);if(value)setMode3d(false);if(!value)setThermalPoint(null);}}
+      thermalVariable={thermalVariable} setThermalVariable={setThermalVariable} thermalDisplay={thermalDisplay} setThermalDisplay={setThermalDisplay}
+      thermalOpacity={thermalOpacity} setThermalOpacity={setThermalOpacity} thermalContours={thermalContoursOn} setThermalContours={setThermalContoursOn}
+      thermalInterval={thermalInterval} setThermalInterval={setThermalInterval} thermalConfidence={thermalConfidenceOn} setThermalConfidence={setThermalConfidenceOn} thermalInfo={thermalInfo}
+      satellites={activeSatellites} toggleSatellite={toggleSatellite} satelliteOpacity={satelliteOpacity} setSatelliteOpacity={(key, value) => setSatelliteOpacity({ ...satelliteOpacity, [key]: value })} anim={anim} accumulation={accumulationProduct} setAccumulation={setAccumulation}
       accumulationStatus={accumulationProduct ? accumulationQ.isFetching && !accumulationQ.data ? "Ricerca dell'ultimo prodotto DPC…" : accumulationQ.isError && !accumulationQ.data ? "Prodotto DPC temporaneamente non disponibile." : accumulationQ.data ? `Aggiornato: ${fmtDayTime(accumulationQ.data)} · Protezione Civile` : "" : ""}
       setAnim={(next) => {
       setAnim(next);
@@ -720,9 +752,11 @@ export default function Home() {
     alerts: alertsOn && !alertsQ.isError ? alertsQ.data?.warnings ?? null : null,
     strokes: lightningOn ? lightning.strokes : null, initialView: view, onViewChange: setView, onBounds: setBbox, flyTo, boundaries: boundariesOn,
     subregions: subregionsOn, municipalities: municipalOn, territoryGroups: territoriesOn ? territoryGroups : EMPTY_TERRITORY_GROUPS, marineVectors: visibleMarineVectors,
+    thermal:thermalLayer, thermalOpacity, showStations:!thermalEnabled||thermalDisplay!=="field", onThermalPoint:setThermalPoint,
   };
   const legends = (
     <>
+      {thermalEnabled && thermalDisplay!=="stations" && <div className="mb-1"><ThermalMapLegend title={thermalVariable==="temp"?"Temperatura interpolata":thermalVariable==="tmin"?"Minima giornaliera interpolata":"Massima giornaliera interpolata"} /></div>}
       <StationLegend param={param} showHistoricDay={param.key === "rain_today" && visible.some((station) => stationParameterLabel(station, param) !== param.label)} />
       {hydrometersOn && <HydroLegend count={hydrometersQ.data?.length ?? 0} />}
       {accumulationLayer && <DpcAccumulationLegend product={accumulationLayer.product} time={accumulationLayer.time} />}
@@ -738,6 +772,15 @@ export default function Home() {
           <MapView3D key={`3d-${basemap}`} {...mapProps} onUnavailable={() => setMode3d(false)} />
         </Suspense>
         : <MapView key="2d" {...mapProps} liveWind={liveWindOn ? liveWindQ.data?.field ?? null : null} stationArrows={liveWindOn && stationArrowsOn} wind={anim === "arome" && windOn ? windQ.data ?? null : null} />}
+
+      {thermalEnabled && thermalPoint && <div className="pointer-events-auto fixed bottom-20 left-1/2 z-[45] w-[min(360px,calc(100vw-24px))] -translate-x-1/2 rounded-xl border border-cyan-800/80 bg-slate-950/95 p-3 text-slate-100 shadow-xl backdrop-blur" data-testid="thermal-point-panel">
+        <div className="flex items-start justify-between gap-3"><div><div className="text-[10px] uppercase tracking-wider text-cyan-300">Stima interpolata · {thermalVariable==="temp"?"temperatura attuale":thermalVariable==="tmin"?"minima giornaliera":"massima giornaliera"}</div>
+          {thermalSample?<><div className="mt-1 font-num text-2xl font-semibold">{thermalSample.value.toFixed(1)}°C</div><div className="text-[11px] text-slate-300">Quota terreno {thermalSample.elevation_m} m · supporto {thermalSample.support}/100</div>
+            <div className="text-[10px] text-slate-400">Misurata più vicina: {thermalSample.nearest_name}, {thermalSample.nearest_value.toFixed(1)}°C ({thermalSample.nearest_kind}) · {thermalSample.nearest_km.toFixed(1)} km{thermalSample.nearest_time?` · ${fmtTime(thermalSample.nearest_time)}`:""}</div>
+            <div className="mt-1 text-[10px] text-slate-400">Riferimento {fmtTime(thermalSample.reference_time)} · valore stimato dalla griglia, non misurato al punto.</div></>
+            :<div className="mt-2 text-xs text-amber-200">Nessuna stima disponibile in questa cella terrestre.</div>}</div>
+          <button type="button" aria-label="Chiudi interrogazione interpolata" onClick={()=>setThermalPoint(null)} className="rounded-md px-2 py-1 text-slate-300 hover:bg-slate-800">×</button></div>
+      </div>}
 
       {satProduct === "sandwich" && sat && <SandwichLegend
         time={shownSat?.time ?? satFrames[sIdx]}

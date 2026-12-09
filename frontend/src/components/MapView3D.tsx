@@ -106,6 +106,10 @@ interface Props {
   subregions: boolean;
   municipalities: boolean;
   territoryGroups: readonly TerritoryGroup[];
+  thermal: { url: string; bounds: [[number, number], [number, number]]; confidenceUrl?: string | null; contours?: GeoJSON.FeatureCollection | null } | null;
+  thermalOpacity: number;
+  showStations: boolean;
+  onThermalPoint: (point: { lat: number; lon: number }) => void;
 }
 
 export default function MapView3D(props: Props) {
@@ -306,7 +310,10 @@ export default function MapView3D(props: Props) {
       // Non attivare l'interrogazione radar cliccando sugli idrometri ARPAS.
       if (m.getLayer("hydrometers-points") &&
           m.queryRenderedFeatures(e.point, { layers: ["hydrometers-points"] }).length) return;
-      if (cb.current.radar) {
+      if (cb.current.thermal) {
+        cb.current.onSelect(null);
+        cb.current.onThermalPoint({lat:e.lngLat.lat,lon:e.lngLat.lng});
+      } else if (cb.current.radar) {
         cb.current.onSelect(null);
         cb.current.onRadarPoint({ lat: e.lngLat.lat, lon: e.lngLat.lng });
       } else cb.current.onSelect(null);
@@ -343,6 +350,31 @@ export default function MapView3D(props: Props) {
     // basemap change remounts (key in parent)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const m=mapRef.current;if(!m)return;
+    const install=()=>{
+      if(mapRef.current!==m||!m.isStyleLoaded())return;
+      for(const id of ["thermal-contour-labels","thermal-contour-lines","thermal-support","thermal-field"]){if(m.getLayer(id))m.removeLayer(id);}
+      for(const id of ["thermal-contours","thermal-support","thermal-field"]){if(m.getSource(id))m.removeSource(id);}
+      if(m.getLayer(STATION_LAYER))m.setLayoutProperty(STATION_LAYER,"visibility",props.showStations?"visible":"none");
+      if(!props.thermal)return;
+      const [[s,w],[n,e]]=props.thermal.bounds,coordinates:[[number,number],[number,number],[number,number],[number,number]]=[[w,n],[e,n],[e,s],[w,s]];
+      m.addSource("thermal-field",{type:"image",url:props.thermal.url,coordinates});
+      m.addLayer({id:"thermal-field",type:"raster",source:"thermal-field",paint:{"raster-opacity":props.thermalOpacity,"raster-resampling":"linear"}},m.getLayer(STATION_LAYER)?STATION_LAYER:undefined);
+      if(props.thermal.confidenceUrl){
+        m.addSource("thermal-support",{type:"image",url:props.thermal.confidenceUrl,coordinates});
+        m.addLayer({id:"thermal-support",type:"raster",source:"thermal-support",paint:{"raster-opacity":0.48,"raster-resampling":"linear"}},m.getLayer(STATION_LAYER)?STATION_LAYER:undefined);
+      }
+      if(props.thermal.contours){
+        m.addSource("thermal-contours",{type:"geojson",data:props.thermal.contours});
+        m.addLayer({id:"thermal-contour-lines",type:"line",source:"thermal-contours",paint:{"line-color":"#18212c","line-width":1.35,"line-opacity":0.76}},m.getLayer(STATION_LAYER)?STATION_LAYER:undefined);
+        m.addLayer({id:"thermal-contour-labels",type:"symbol",source:"thermal-contours",filter:["==",["get","label"],true],layout:{"symbol-placement":"line","text-field":["concat",["to-string",["get","value_c"]],"°C"],"text-font":["Noto Sans Regular"],"text-size":10,"text-allow-overlap":false,"text-ignore-placement":false},paint:{"text-color":"#17212b","text-halo-color":"rgba(255,255,255,.92)","text-halo-width":1.25}},m.getLayer(STATION_LAYER)?STATION_LAYER:undefined);
+      }
+    };
+    if(m.isStyleLoaded())install();else m.once("load",install);
+    return ()=>{m.off("load",install);};
+  },[props.thermal,props.thermalOpacity,props.showStations]);
 
   const satelliteBoundsKey = JSON.stringify(props.satelliteBounds);
   useEffect(() => {

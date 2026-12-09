@@ -92,6 +92,10 @@ interface Props {
   subregions: boolean;
   municipalities: boolean;
   territoryGroups: readonly TerritoryGroup[];
+  thermal: { url: string; bounds: [[number, number], [number, number]]; confidenceUrl?: string | null; contours?: GeoJSON.FeatureCollection | null } | null;
+  thermalOpacity: number;
+  showStations: boolean;
+  onThermalPoint: (point: { lat: number; lon: number }) => void;
 }
 
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -133,6 +137,9 @@ export default function MapView(props: Props) {
   const boundsRef = useRef<L.LayerGroup | null>(null);
   const subRef = useRef<{ lines: L.GeoJSON; labels: L.LayerGroup } | null>(null);
   const muniRef = useRef<L.GeoJSON | null>(null);
+  const thermalRef = useRef<L.ImageOverlay | null>(null);
+  const thermalConfidenceRef = useRef<L.ImageOverlay | null>(null);
+  const thermalContoursRef = useRef<L.GeoJSON | null>(null);
   const cb = useRef(props);
   cb.current = props;
 
@@ -151,6 +158,8 @@ export default function MapView(props: Props) {
       maxBounds: L.latLngBounds([26, -20], [54, 42]), preferCanvas: false,
     });
     m.createPane("weather").style.zIndex = "350";
+    m.createPane("thermal").style.zIndex = "340";
+    m.getPane("thermal")!.style.pointerEvents = "none";
     m.createPane("imagery").style.zIndex = "325";
     m.createPane("bounds").style.zIndex = "370";
     m.getPane("bounds")!.style.pointerEvents = "none";
@@ -199,7 +208,10 @@ export default function MapView(props: Props) {
       emitBounds();
     });
     m.on("click", (e: L.LeafletMouseEvent) => {
-      if (cb.current.radar) {
+      if (cb.current.thermal) {
+        cb.current.onThermalPoint({ lat: e.latlng.lat, lon: e.latlng.lng });
+        cb.current.onSelect(null);
+      } else if (cb.current.radar) {
         cb.current.onSelect(null);
         cb.current.onRadarPoint({ lat: e.latlng.lat, lon: e.latlng.lng });
       } else if (cb.current.aromePointEnabled) {
@@ -232,6 +244,28 @@ export default function MapView(props: Props) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const m=mapRef.current,g=markersRef.current;if(!m||!g)return;
+    if(props.showStations){if(!m.hasLayer(g))g.addTo(m);}else if(m.hasLayer(g))g.remove();
+  },[props.showStations]);
+
+  useEffect(() => {
+    const m=mapRef.current;if(!m)return;
+    thermalRef.current?.remove();thermalRef.current=null;
+    thermalConfidenceRef.current?.remove();thermalConfidenceRef.current=null;
+    thermalContoursRef.current?.remove();thermalContoursRef.current=null;
+    if(!props.thermal)return;
+    const [[s,w],[n,e]]=props.thermal.bounds;
+    thermalRef.current=L.imageOverlay(props.thermal.url,[[s,w],[n,e]],{pane:"thermal",opacity:props.thermalOpacity,interactive:false}).addTo(m);
+    if(props.thermal.confidenceUrl)thermalConfidenceRef.current=L.imageOverlay(props.thermal.confidenceUrl,[[s,w],[n,e]],{pane:"thermal",opacity:.48,interactive:false}).addTo(m);
+    if(props.thermal.contours)thermalContoursRef.current=L.geoJSON(props.thermal.contours,{pane:"thermal",interactive:false,style:()=>({color:"#18212c",weight:2,opacity:.65}),onEachFeature:(feature,layer)=>{
+      const value=Number((feature.properties as Record<string,unknown>|undefined)?.value_c);
+      const label=Boolean((feature.properties as Record<string,unknown>|undefined)?.label);
+      if(Number.isFinite(value))layer.bindTooltip(`${value.toFixed(0)}°C`,{permanent:label,direction:"center",className:"thermal-contour-label",opacity:.92});
+    }}).addTo(m);
+    return ()=>{thermalRef.current?.remove();thermalRef.current=null;thermalConfidenceRef.current?.remove();thermalConfidenceRef.current=null;thermalContoursRef.current?.remove();thermalContoursRef.current=null;};
+  },[props.thermal,props.thermalOpacity]);
 
   // Restrict the full viewport to the actual raster while satellite mode is active.
   const satelliteBoundsKey = JSON.stringify(props.satelliteBounds);

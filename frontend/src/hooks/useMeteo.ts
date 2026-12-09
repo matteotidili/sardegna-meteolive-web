@@ -6,6 +6,7 @@ import {
   getAromePointValue, getDpcAccumulationTime, getGustGrid, getStations, getWindMeta,
 } from "@/lib/clientData";
 import type { PointValue, RadarFrames, Station, WindGrid } from "@/lib/types";
+import { fetchThermalAnalysis, fetchThermalContours } from "@/lib/thermalMaps";
 
 export interface AromePointRequest {
   lat: number; lon: number; url: string; bounds: [number, number][];
@@ -40,6 +41,17 @@ export const useStations = () =>
     refetchOnReconnect: "always",
     retry: 1,
   });
+
+export const useThermalAnalysis = (enabled: boolean) => useQuery({
+  queryKey: ["thermal-analysis"], queryFn: fetchThermalAnalysis,
+  enabled, staleTime: 60_000, refetchInterval: enabled ? 5 * 60_000 : false,
+  refetchOnWindowFocus: "always", refetchOnReconnect: "always", retry: 1,
+});
+
+export const useThermalContours = (path: string | null) => useQuery({
+  queryKey: ["thermal-contours", path], queryFn: () => fetchThermalContours(path!),
+  enabled: !!path, staleTime: Infinity, retry: 1,
+});
 
 export const useAlerts = () =>
   useQuery({ queryKey: ["alerts"], queryFn: getAlerts, refetchInterval: 5 * 60_000, refetchOnWindowFocus: "always", retry: 1 });
