@@ -1,6 +1,6 @@
 import { describe,expect,it } from "vitest";
 import proj4 from "proj4";
-import { decodeThermalBinary,sampleThermalPoint,type ThermalMetadata } from "./thermalMaps";
+import { decodeThermalBinary,sampleThermalPoint,thermalBinaryUrl,type ThermalMetadata } from "./thermalMaps";
 
 const metadata=(():ThermalMetadata=>({
   schema:1,generated_at:"2026-12-09T18:00:00Z",reference_time:"2026-12-09T17:55:00Z",local_day_europe_rome:"2026-12-09",
@@ -12,6 +12,11 @@ const metadata=(():ThermalMetadata=>({
 }))();
 
 describe("thermal grid decoding and point query",()=>{
+  it("resolves the binary file beside its metadata in the data repository",()=>{
+    expect(thermalBinaryUrl("latest.bin")).toBe("https://raw.githubusercontent.com/matteotidili/sardegna-meteolive-data/main/data/thermal/latest.bin");
+    expect(thermalBinaryUrl("data/thermal/latest.bin")).toBe("https://raw.githubusercontent.com/matteotidili/sardegna-meteolive-data/main/data/thermal/latest.bin");
+    expect(thermalBinaryUrl("../latest.bin")).toBe("https://raw.githubusercontent.com/matteotidili/sardegna-meteolive-data/main/data/thermal/latest.bin");
+  });
   it("decodes centi-degree bands, support and nodata from the published binary layout",()=>{
     const bytes=new ArrayBuffer(2*2*11),view=new DataView(bytes);let at=0;
     for(const n of [1234,1400,-32768,900,-250,100,0,120,255,255,255,255]){view.setInt16(at,n,true);at+=2;}
