@@ -258,7 +258,7 @@ export default function MapView3D(props: Props) {
           "icon-allow-overlap": true, "icon-ignore-placement": true, "symbol-sort-key": ["get", "priority"],
         },
         paint: {
-          "icon-color": ["get", "color"], "icon-halo-color": "rgba(255,255,255,.82)",
+          "icon-color": ["get", "color"], "icon-halo-color": ["case", ["boolean", ["get", "thermalLight"], false], "#64748b", "rgba(255,255,255,.82)"],
           "icon-halo-width": ["case", ["get", "selected"], 1.5, 0.65],
           "text-color": ["get", "textColor"], "text-halo-color": "rgba(0,0,0,.22)", "text-halo-width": 0.45,
         },
@@ -489,19 +489,21 @@ export default function MapView3D(props: Props) {
     }> = [];
     items.forEach(({ s, v, f }) => {
       const color = v === null ? "#64748B" : colorFor(p, v);
-      const textColor = stationMarkerTextColor(color);
+      const thermal = p.key === "temp" || p.key === "tmin" || p.key === "tmax";
       const text = stationMarkerValue(s, p, v);
       const selected = s.id === sel;
-      const signature = `${text}|${color}|${textColor}|${f}|${selected}`;
       const current = markersRef.current.get(s.id);
       const muted = f === "stale" ? mixColor(color, "#0B0F17", 0.85)
         : f === "historic" ? mixColor(color, "#1F2937", 0.82) : color;
-      const badgeColor = mixColor(muted, "#111827", 0.91);
+      const badgeColor = thermal && f === "fresh" && v !== null ? color : mixColor(muted, "#111827", 0.91);
+      const textColor = stationMarkerTextColor(thermal ? badgeColor : color);
+      const thermalLight = thermal && v !== null && v >= 40;
+      const signature = `${text}|${badgeColor}|${textColor}|${f}|${selected}|${thermalLight}`;
       if (!current) {
         add.push({
           type: "Feature", id: s.id,
           geometry: { type: "Point", coordinates: [s.lon, s.lat] },
-          properties: { id: s.id, text, color: badgeColor, textColor, selected, priority: selected ? 1 : 0 },
+          properties: { id: s.id, text, color: badgeColor, textColor, thermalLight, selected, priority: selected ? 1 : 0 },
         });
         markersRef.current.set(s.id, { signature, selected, lat: s.lat, lon: s.lon });
         return;
@@ -513,7 +515,7 @@ export default function MapView3D(props: Props) {
       }
       if (current.signature !== signature) {
         current.signature = signature;
-        changes.push({ key: "text", value: text }, { key: "color", value: badgeColor }, { key: "textColor", value: textColor });
+        changes.push({ key: "text", value: text }, { key: "color", value: badgeColor }, { key: "textColor", value: textColor }, { key: "thermalLight", value: thermalLight });
       }
       if (geometryChanged) {
         current.lat = s.lat;

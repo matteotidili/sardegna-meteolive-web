@@ -22,6 +22,33 @@ export interface ParamDef {
 // Colori continui per temperatura, Tmin e Tmax: gli stessi nodi
 // alimentano sia i marker sia il gradiente della legenda.
 export const TEMP_GRADIENT = [
+  { value: -15, color: "#641484" },
+  { value: -10, color: "#8429BA" },
+  { value: -7, color: "#713CD7" },
+  { value: -5, color: "#5446DB" },
+  { value: -3, color: "#2852E6" },
+  { value: -1, color: "#247DDC" },
+  { value: 0, color: "#48BEDF" },
+  { value: 2, color: "#69D8D0" },
+  { value: 4, color: "#78CD9B" },
+  { value: 6, color: "#82C76B" },
+  { value: 8, color: "#8CC33C" },
+  { value: 10, color: "#A6CF35" },
+  { value: 15, color: "#CFDD3C" },
+  { value: 18, color: "#EAE947" },
+  { value: 20, color: "#FFED4A" },
+  { value: 25, color: "#FFC52F" },
+  { value: 30, color: "#FF9626" },
+  { value: 35, color: "#EF3029" },
+  { value: 37, color: "#E92B70" },
+  { value: 40, color: "#F58DBB" },
+  { value: 42.5, color: "#F9B8D7" },
+  { value: 45, color: "#FCE0EF" },
+  { value: 48, color: "#FFF4FA" },
+  { value: 50, color: "#FFFFFF" },
+] as const;
+// Preserve the pre-existing discrete marine temperature ramp independently.
+const MARINE_TEMP_GRADIENT = [
   { value: -15, color: "#7926B3" },
   { value: -12, color: "#5831BB" },
   { value: -10, color: "#353BB8" },
@@ -41,6 +68,7 @@ export const TEMP_GRADIENT = [
   { value: 48, color: "#F48AC7" },
   { value: 50, color: "#FFB2DF" },
 ] as const;
+const MARINE_TEMP: RampStop[] = MARINE_TEMP_GRADIENT.map(({ value, color }) => ({ max: value, color, label: String(value) }));
 const TEMP: RampStop[] = TEMP_GRADIENT.map(({ value, color }) => ({ max: value, color, label: String(value) }));
 export const RAIN_GRADIENT = [
   { value: 0, color: "#64748B" }, { value: 1, color: "#38BDF8" },
@@ -99,7 +127,7 @@ export const PARAMS: ParamDef[] = [
   { key: "rain_today", label: "Pioggia oggi", short: "Oggi", unit: "mm", decimals: 1, ramp: RAIN, dayBound: true, rain: true },
   { key: "rain_48h", label: "Pioggia 48 h", short: "48h", unit: "mm", decimals: 1, ramp: RAIN, dayBound: false, rain: true },
   { key: "pressure_hpa", label: "Pressione", short: "hPa", unit: "hPa", decimals: 1, ramp: PRESS, dayBound: false, rain: false },
-  { key: "water_temp_c", label: "Temperatura acqua", short: "T acqua", unit: "°C", decimals: 1, ramp: TEMP, dayBound: false, rain: false, marine: true },
+  { key: "water_temp_c", label: "Temperatura acqua", short: "T acqua", unit: "°C", decimals: 1, ramp: MARINE_TEMP, dayBound: false, rain: false, marine: true },
   { key: "sea_level_m", label: "Livello del mare", short: "Livello", unit: "m", decimals: 3, ramp: [{ max: -0.5, color: "#2563EB", label: "<−0,5" }, { max: 0, color: "#06B6D4", label: "−0,5–0" }, { max: 0.5, color: "#10B981", label: "0–0,5" }, { max: 1, color: "#EAB308", label: "0,5–1" }, { max: 2, color: "#F97316", label: "1–2" }, { max: Infinity, color: "#EF4444", label: ">2" }], dayBound: false, rain: false, marine: true },
   { key: "wave_height_significant_m", label: "Altezza significativa onda", short: "Hs", unit: "m", decimals: 2, ramp: [{ max: 0.25, color: "#38BDF8", label: "<0,25" }, { max: 0.5, color: "#14B8A6", label: "0,25–0,5" }, { max: 1, color: "#84CC16", label: "0,5–1" }, { max: 1.5, color: "#EAB308", label: "1–1,5" }, { max: 2.5, color: "#F97316", label: "1,5–2,5" }, { max: Infinity, color: "#EF4444", label: ">2,5" }], dayBound: false, rain: false, marine: true },
   { key: "wave_height_max_m", label: "Altezza massima onda", short: "H max", unit: "m", decimals: 2, ramp: [{ max: 0.5, color: "#38BDF8", label: "<0,5" }, { max: 1, color: "#14B8A6", label: "0,5–1" }, { max: 2, color: "#84CC16", label: "1–2" }, { max: 3, color: "#EAB308", label: "2–3" }, { max: 4, color: "#F97316", label: "3–4" }, { max: Infinity, color: "#EF4444", label: ">4" }], dayBound: false, rain: false, marine: true },

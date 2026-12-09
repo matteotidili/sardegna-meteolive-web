@@ -19,8 +19,8 @@ export function StationLegend({ param, showHistoricDay }: { param: ParamDef; sho
       {temperature ? (
         <>
           <div data-testid="station-temperature-gradient" className="h-2.5 w-full rounded-md border border-white/10" style={{ background: `linear-gradient(90deg, ${gradient})` }} role="img" aria-label="Gradiente continuo delle temperature da -15 a 50 gradi Celsius; riferimenti fino a 45 gradi" />
-          <div className="mt-1 flex justify-between font-num text-[9px] tabular-nums text-slate-300">
-            {[-15, -10, 0, 10, 20, 30, 40, 45].map((value) => <span key={value}>{value}</span>)}
+          <div className="relative mt-1 h-3 w-full font-num text-[9px] tabular-nums text-slate-300">
+            {[-15, -10, 0, 10, 20, 30, 40, 45].map((value, i) => <span key={value} className={`absolute whitespace-nowrap ${value === -10 || value === 30 ? "hidden sm:inline" : ""}`} style={{ left: `${((value - low) / (high - low)) * 100}%`, transform: i === 0 ? undefined : "translateX(-50%)" }}>{value}</span>)}
           </div>
         </>
       ) : param.rain ? (

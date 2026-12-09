@@ -15,10 +15,30 @@ const contrast = (background: string, foreground: string) => {
 describe("absolute station temperature palette", () => {
   it("uses the defined fixed domain and exact color stops", () => {
     const expected = [
-      [-15, "#7926B3"], [-12, "#5831BB"], [-10, "#353BB8"], [-5, "#1265D9"], [0, "#35AFF4"],
-      [5, "#64D9EE"], [10, "#42C5A0"], [15, "#9BD44A"], [18, "#D6E34B"], [20, "#F5ED55"],
-      [25, "#FFD12F"], [30, "#FF9626"], [35, "#F45222"], [40, "#DB202B"], [42.5, "#EC3871"],
-      [45, "#F45BA2"], [48, "#F48AC7"], [50, "#FFB2DF"],
+      [-15, "#641484"],
+      [-10, "#8429BA"],
+      [-7, "#713CD7"],
+      [-5, "#5446DB"],
+      [-3, "#2852E6"],
+      [-1, "#247DDC"],
+      [0, "#48BEDF"],
+      [2, "#69D8D0"],
+      [4, "#78CD9B"],
+      [6, "#82C76B"],
+      [8, "#8CC33C"],
+      [10, "#A6CF35"],
+      [15, "#CFDD3C"],
+      [18, "#EAE947"],
+      [20, "#FFED4A"],
+      [25, "#FFC52F"],
+      [30, "#FF9626"],
+      [35, "#EF3029"],
+      [37, "#E92B70"],
+      [40, "#F58DBB"],
+      [42.5, "#F9B8D7"],
+      [45, "#FCE0EF"],
+      [48, "#FFF4FA"],
+      [50, "#FFFFFF"],
     ] as const;
     expect(TEMP_GRADIENT).toEqual(expected.map(([value, color]) => ({ value, color })));
     for (const [value, color] of expected) {
@@ -29,10 +49,10 @@ describe("absolute station temperature palette", () => {
   });
 
   it("interpolates within each segment and saturates only outside the domain", () => {
-    expect(colorFor(PARAM_BY_KEY.temp, -20)).toBe("#7926B3");
-    expect(colorFor(PARAM_BY_KEY.temp, 55)).toBe("#FFB2DF");
-    expect(colorFor(PARAM_BY_KEY.temp, 17)).toBe("#c2de4b");
-    expect(colorFor(PARAM_BY_KEY.temp, 19)).toBe("#e6e850");
+    expect(colorFor(PARAM_BY_KEY.temp, -20)).toBe("#641484");
+    expect(colorFor(PARAM_BY_KEY.temp, 55)).toBe("#FFFFFF");
+    expect(colorFor(PARAM_BY_KEY.temp, 17)).toBe("#e1e543");
+    expect(colorFor(PARAM_BY_KEY.temp, 19)).toBe("#f5eb49");
     expect(new Set([45, 46, 47, 48].map((value) => colorFor(PARAM_BY_KEY.temp, value))).size).toBe(4);
     for (const value of [-20, -15, -12, -10, -8, -5, -2, -1, 0, 1, 2, 5, 8, 10, 12, 15, 16, 17, 18, 19, 20, 21, 22, 25, 28, 30, 32, 35, 38, 40, 41, 42.5, 45, 46, 47, 48, 50, 55]) {
       expect(colorFor(PARAM_BY_KEY.temp, value)).toMatch(/^#[0-9a-f]{6}$/i);
@@ -65,6 +85,7 @@ describe("absolute station temperature palette", () => {
       const color = colorFor(PARAM_BY_KEY.temp, value);
       expect(contrast(color, stationMarkerTextColor(color)), `${value}°C ${color}`).toBeGreaterThanOrEqual(4.5);
     }
+    expect(colorFor(PARAM_BY_KEY.water_temp_c, 18)).toBe("#D6E34B");
     expect(colorFor(PARAM_BY_KEY.rh, 42)).toBe("#CA8A04");
     expect(colorFor(PARAM_BY_KEY.rain_today, 7)).toBe("#395aeb");
   });

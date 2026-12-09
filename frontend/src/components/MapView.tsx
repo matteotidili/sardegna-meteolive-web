@@ -460,10 +460,11 @@ export default function MapView(props: Props) {
       const text = stationMarkerValue(s, p, v);
       const color = v === null ? "#64748B" : colorFor(p, v);
       const textColor = stationMarkerTextColor(color);
+      const thermalLight = (p.key === "temp" || p.key === "tmin" || p.key === "tmax") && v !== null && v >= 40;
       const sel = s.id === props.selectedId ? " stn-sel" : "";
       const tid = `station-marker-${slug(s.id)}`;
       const title = stationMarkerTitle(s, p, v);
-      const signature = `${text}|${color}|${textColor}|${f}|${sel}|${title}|${s.lat}|${s.lon}`;
+      const signature = `${text}|${color}|${textColor}|${f}|${sel}|${title}|${s.lat}|${s.lon}|${thermalLight}`;
       const current = stationMarkersRef.current.get(s.id);
       if (current) {
         const element = current.marker.getElement()?.querySelector<HTMLElement>(".stn");
@@ -471,6 +472,7 @@ export default function MapView(props: Props) {
           element.className = `stn stn-${f} ${NET_CLASS[s.network] ?? ""}${sel}`;
           element.style.setProperty("--c", color);
           element.style.color = textColor;
+          element.style.borderColor = thermalLight ? "#64748b" : "";
           element.textContent = text;
           element.title = title;
           element.dataset.testid = tid;
@@ -487,7 +489,7 @@ export default function MapView(props: Props) {
       }
       const icon = L.divIcon({
         className: "stn-icon",
-        html: `<div class="stn stn-${f} ${NET_CLASS[s.network] ?? ""}${sel}" style="--c:${color};color:${textColor}" data-testid="${tid}" title="${esc(title)}">${text}</div>`,
+        html: `<div class="stn stn-${f} ${NET_CLASS[s.network] ?? ""}${sel}" style="--c:${color};color:${textColor}${thermalLight ? ";border-color:#64748b" : ""}" data-testid="${tid}" title="${esc(title)}">${text}</div>`,
         iconSize: [54, 28], iconAnchor: [27, 14],
       });
       const marker = L.marker([s.lat, s.lon], { icon, zIndexOffset: (total - rank) * 1000, keyboard: false });
