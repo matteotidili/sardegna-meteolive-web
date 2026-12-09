@@ -50,34 +50,36 @@ const satellitePrefetchScheduler = createSatellitePrefetchScheduler();
 export default function Home() {
   const isDesktop = useIsDesktop();
   const [basemap, setBasemap] = usePersistentState<Basemap>("basemap", "dark");
-  const [paramKey, setParamKey] = usePersistentState<ParamKey>("param", "temp");
-  const [networks, setNetworks] = usePersistentState<Record<string, boolean>>("networks", {});
-  const [showIspraBuoys, setShowIspraBuoys] = usePersistentState<boolean>("showIspraBuoys", false);
-  const [showRonBuoys, setShowRonBuoys] = usePersistentState<boolean>("showRonBuoys", false);
-  const [anim, setAnim] = usePersistentState<AnimLayer>("anim", "none");
-  const [accumulation, setAccumulation] = usePersistentState<string | null>("dpc-accumulation", null);
+  // Start every new page session with the station network and regional borders only.
+  // Layer toggles remain interactive, but previous visits do not reactivate overlays.
+  const [paramKey, setParamKey] = useState<ParamKey>("temp");
+  const [networks, setNetworks] = useState<Record<string, boolean>>({});
+  const [showIspraBuoys, setShowIspraBuoys] = useState<boolean>(false);
+  const [showRonBuoys, setShowRonBuoys] = useState<boolean>(false);
+  const [anim, setAnim] = useState<AnimLayer>("none");
+  const [accumulation, setAccumulation] = useState<string | null>(null);
   const [aromeParam, setAromeParam] = usePersistentState<string>("aromeParam", AROME_PRECIP_KEY);
   const [marineModel, setMarineModel] = usePersistentState<MarineModel>("marineModel", "ww3");
   const [marineParameter, setMarineParameter] = usePersistentState<MarineParameter>("marineParameter", "hs");
   const [marineForcing, setMarineForcing] = usePersistentState<MarineForcing>("marineForcing", "ECMWF");
   const [marineArrows, setMarineArrows] = usePersistentState<boolean>("marineArrows", true);
   const [opacity, setOpacity] = usePersistentState<number>("opacity", 0.75);
-  const [webcamsOn, setWebcamsOn] = usePersistentState<boolean>("webcams", false);
-  const [hydrometersOn, setHydrometersOn] = usePersistentState<boolean>("hydrometersArpas", false);
+  const [webcamsOn, setWebcamsOn] = useState<boolean>(false);
+  const [hydrometersOn, setHydrometersOn] = useState<boolean>(false);
   const hydrometersQ = useHydrometers(hydrometersOn);
   const hydroStatus = hydrometersQ.data?.length
     ? `${hydrometersQ.data.length} sezioni · ${hydrometersQ.isError ? "ultimo dataset disponibile" : "dati ARPAS"}`
     : hydrometersOn && hydrometersQ.isLoading ? "Caricamento livelli idrometrici…"
     : hydrometersOn && hydrometersQ.isError ? "Servizio ARPAS non disponibile" : "Rete fiduciaria · livelli e soglie S1–S3";
-  const [alertsOn, setAlertsOn] = usePersistentState<boolean>("alertsLayer", true);
+  const [alertsOn, setAlertsOn] = useState<boolean>(false);
   const [view, setView] = usePersistentState<MapViewState>("view", DEFAULT_VIEW);
   const [mode3d, setMode3d] = usePersistentState<boolean>("mode3d", false);
-  const [windOn, setWindOn] = usePersistentState<boolean>("windFlow", false);
-  const [lightningOn, setLightningOn] = usePersistentState<boolean>("lightning", false);
-  const [boundariesOn, setBoundariesOn] = usePersistentState<boolean>("boundaries", true);
-  const [subregionsOn, setSubregionsOn] = usePersistentState<boolean>("subregions", false);
-  const [municipalOn, setMunicipalOn] = usePersistentState<boolean>("municipalities", true);
-  const [liveWindOn, setLiveWindOn] = usePersistentState<boolean>("liveWind", false);
+  const [windOn, setWindOn] = useState<boolean>(false);
+  const [lightningOn, setLightningOn] = useState<boolean>(false);
+  const [boundariesOn, setBoundariesOn] = useState<boolean>(true);
+  const [subregionsOn, setSubregionsOn] = useState<boolean>(false);
+  const [municipalOn, setMunicipalOn] = useState<boolean>(false);
+  const [liveWindOn, setLiveWindOn] = useState<boolean>(false);
   const liveWindQ = useLiveWind(liveWindOn && !mode3d);
   const [stationArrowsOn, setStationArrowsOn] = usePersistentState<boolean>("stationArrows", true);
   const liveWindTime = liveWindQ.data?.time ? `${fmtTime(liveWindQ.data.time)} · ${new Date(liveWindQ.data.time).toISOString().slice(11, 16)} UTC` : null;
@@ -142,7 +144,7 @@ export default function Home() {
   const requestedSatProduct = anim.startsWith("sat-") ? anim.slice(4) : null;
   const supportedSatellites = useMemo(() => new Set(SAT_OPTIONS.map(({ key }) => key)), []);
   const satProduct = requestedSatProduct && supportedSatellites.has(requestedSatProduct) ? requestedSatProduct : null;
-  const [satellites, setSatellites] = usePersistentState<string[]>("satellite-stack", []);
+  const [satellites, setSatellites] = useState<string[]>([]);
   const [satelliteOpacity, setSatelliteOpacity] = usePersistentState<Record<string, number>>("satellite-opacity", {});
   const activeSatellites = useMemo(() => {
     const allowed = supportedSatellites;
