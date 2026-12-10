@@ -135,7 +135,7 @@ async function scenario(name, viewport, mobile) {
   assert.equal(source.png, true, "File PNG numerico deve essere leggibile dal canvas senza blocco CORS");
   console.log("NUMERIC CORS+CANVAS OK", JSON.stringify(source));
 
-  if (mobile) await page.getByTestId("mobile-layers-sheet-trigger").click();
+  if (mobile) await page.getByTestId("mobile-nav-radar").click();
   if (!mobile) {
     await page.waitForFunction(() => /\d+\s+stazioni/i.test(document.body.innerText), undefined, { timeout: 30000 });
     assert.equal(await page.getByText(/Agro di Aratha/i).count(), 0, "Agro di Aratha deve restare esclusa dalla webapp");
