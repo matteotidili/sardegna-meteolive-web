@@ -22,7 +22,7 @@ import { mercatorImage } from "@/lib/mercator";
 import { useLightning } from "@/lib/lightning";
 import { useLiveWind } from "@/lib/liveWind";
 import { DEFAULT_CENTER, DEFAULT_ZOOM, MEDITERRANEAN_BOUNDS, mapControls } from "@/lib/mapControls";
-import { regionalSatelliteUrl, satelliteArchiveUrl, satelliteDetailBounds, satelliteRegionBounds } from "@/lib/satelliteView";
+import { regionalSatelliteUrl, satelliteArchiveUrl, satelliteDetailBounds, satelliteDetailProxyUrl, satelliteRegionBounds } from "@/lib/satelliteView";
 import type { Station } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { radarFrameErrorKey, radarFrameKey } from "@/lib/radarFrame";
@@ -283,11 +283,13 @@ export default function Home() {
     satelliteStackUrl(satQ.catalogs.map((catalog) => {
       const style = catalog.product === "sandwich" ? "mtg_fd_ir105_hrfi_style_02" : "";
       const directIr = regionalSatelliteUrl(catalog.wms_url, catalog.layer, catalog.format, satRenderBounds, time, isDesktop, style);
-      const ir = satelliteArchiveUrl(catalog.layer, style, satRenderBounds, time, directIr, catalog.format) ?? directIr;
+      const ir = satelliteArchiveUrl(catalog.layer, style, satRenderBounds, time, directIr, catalog.format)
+        ?? satelliteDetailProxyUrl(catalog.layer, style, satRenderBounds, time, catalog.format) ?? "";
       const visible = catalog.sandwich_visible;
       const daylight = visible ? sandwichDaylight(time) : 0;
       const directVisible = visible ? regionalSatelliteUrl(visible.wms_url, visible.layer, visible.format, satRenderBounds, time, isDesktop) : "";
-      const visibleUrl = visible ? satelliteArchiveUrl(visible.layer, "", satRenderBounds, time, directVisible, visible.format) ?? directVisible : "";
+      const visibleUrl = visible ? satelliteArchiveUrl(visible.layer, "", satRenderBounds, time, directVisible, visible.format)
+        ?? satelliteDetailProxyUrl(visible.layer, "", satRenderBounds, time, visible.format) ?? "" : "";
       const url = visible && daylight > 0.02
         ? satelliteSandwichUrl(visibleUrl, ir, daylight)
         : ir;
@@ -299,11 +301,13 @@ export default function Home() {
     return sat.frames.map((time) => satelliteStackUrl(satQ.catalogs.map((catalog) => {
       const style = catalog.product === "sandwich" ? "mtg_fd_ir105_hrfi_style_02" : "";
       const directIr = regionalSatelliteUrl(catalog.wms_url, catalog.layer, catalog.format, satDetailBounds, time, isDesktop, style);
-      const ir = satelliteArchiveUrl(catalog.layer, style, satDetailBounds, time, directIr, catalog.format) ?? directIr;
+      const ir = satelliteArchiveUrl(catalog.layer, style, satDetailBounds, time, directIr, catalog.format)
+        ?? satelliteDetailProxyUrl(catalog.layer, style, satDetailBounds, time, catalog.format) ?? "";
       const visible = catalog.sandwich_visible;
       const daylight = visible ? sandwichDaylight(time) : 0;
       const directVisible = visible ? regionalSatelliteUrl(visible.wms_url, visible.layer, visible.format, satDetailBounds, time, isDesktop) : "";
-      const visibleUrl = visible ? satelliteArchiveUrl(visible.layer, "", satDetailBounds, time, directVisible, visible.format) ?? directVisible : "";
+      const visibleUrl = visible ? satelliteArchiveUrl(visible.layer, "", satDetailBounds, time, directVisible, visible.format)
+        ?? satelliteDetailProxyUrl(visible.layer, "", satDetailBounds, time, visible.format) ?? "" : "";
       const url = visible && daylight > 0.02
         ? satelliteSandwichUrl(visibleUrl, ir, daylight)
         : ir;

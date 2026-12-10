@@ -1,4 +1,4 @@
-import { MEDITERRANEAN_BOUNDS, satelliteUrl } from "./mapControls";
+import { MEDITERRANEAN_BOUNDS, mercBbox, satelliteUrl } from "./mapControls";
 
 export const SATELLITE_ARCHIVE_WORKER = "https://sardegna-meteolive-arome.matteotidili.workers.dev";
 export const SATELLITE_ARCHIVE_BOUNDS = {
@@ -36,6 +36,37 @@ export function satelliteArchiveUrl(
   if (!extension) return null;
   const url = new URL(`/satellite-frame/${product}/${region}/${stamp}.${extension}`, SATELLITE_ARCHIVE_WORKER);
   url.searchParams.set("fallback", fallbackUrl);
+  return url.toString();
+}
+
+/** Route non-archived viewport crops through the controlled Worker proxy so
+ * browser sessions never issue a direct WMS GetMap to EUMETSAT. */
+export function satelliteDetailProxyUrl(
+  layer: string, style: string, bounds: [number, number][], time: string, format = "image/jpeg",
+): string | null {
+  const name = layer.split(":").at(-1);
+  const products: Record<string, string> = {
+    ir105_hrfi: style === "mtg_fd_ir105_hrfi_style_02" ? "sandwich" : "ir105",
+    vis06_hrfi: "vis06", rdt: "rdt", rgb_geocolour: "geocolour", rgb_truecolour: "geocolour",
+    rgb_cloudtype: "cloudtype",
+  };
+  const product = name ? products[name] : null;
+  const date = new Date(time);
+  const [[south, west], [north, east]] = bounds;
+  if (!product || Number.isNaN(date.getTime()) || format !== (product === "ir105" || product === "vis06" ? "image/jpeg" : "image/png")
+    || ![south, west, north, east].every(Number.isFinite) || south < 29.5 || north > 48.2 || west < -8 || east > 37.5
+    || south >= north || west >= east) return null;
+  const ratio = (Math.log(Math.tan(Math.PI / 4 + north * Math.PI / 360))
+    - Math.log(Math.tan(Math.PI / 4 + south * Math.PI / 360))) / (((east - west) * Math.PI) / 180);
+  const width = 2048;
+  const height = Math.round(width * ratio);
+  if (height < 1 || height > 4096 || width * height > 8_388_608) return null;
+  const stamp = date.toISOString().slice(0, 16).replace(/[-:]/g, "") + "Z";
+  const extension = format === "image/png" ? "png" : "jpg";
+  const url = new URL(`/satellite-detail/${product}/${stamp}.${extension}`, SATELLITE_ARCHIVE_WORKER);
+  url.searchParams.set("bbox", mercBbox(bounds));
+  url.searchParams.set("width", String(width));
+  url.searchParams.set("height", String(height));
   return url.toString();
 }
 
