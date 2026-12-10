@@ -86,6 +86,9 @@ interface Props {
   initialView: MapViewState;
   onViewChange: (v: MapViewState) => void;
   flyTo: { lat: number; lon: number; seq: number } | null;
+  focusPlace: { lat: number; lon: number; name: string } | null;
+  simpleMode: boolean;
+  largeMarkers: boolean;
   liveWind: WindField | null;
   stationArrows: boolean;
   boundaries: boolean;
@@ -113,6 +116,7 @@ export default function MapView(props: Props) {
   const baseAttributionRef = useRef<string | null>(null);
   const markersRef = useRef<L.LayerGroup | null>(null);
   const stationMarkersRef = useRef(new Map<string, { marker: L.Marker; signature: string; rank: number }>());
+  const placeMarkerRef = useRef<L.Marker | null>(null);
   const radarRef = useRef<L.GridLayer | null>(null);
   const radarPointRef = useRef<L.CircleMarker | null>(null);
   const radarPendingRef = useRef<L.GridLayer | null>(null);
@@ -203,6 +207,7 @@ export default function MapView(props: Props) {
     });
     m.on("moveend", () => {
       if (mapRef.current !== m) return;
+      syncStationDensity();
       const c = m.getCenter();
       cb.current.onViewChange({ center: [+c.lat.toFixed(4), +c.lng.toFixed(4)], zoom: m.getZoom() });
       emitBounds();
@@ -533,7 +538,7 @@ export default function MapView(props: Props) {
       stationMarkersRef.current.set(s.id, { marker, signature, rank });
     });
     syncStationDensity();
-  }, [props.stations, props.param, props.selectedId]);
+  }, [props.stations, props.param, props.selectedId, props.simpleMode, props.largeMarkers]);
 
   function syncStationDensity() {
     const map = mapRef.current;
@@ -542,7 +547,43 @@ export default function MapView(props: Props) {
     container.classList.toggle("stations-compact", map.getZoom() < 7);
     container.classList.toggle("stations-medium", map.getZoom() >= 7 && map.getZoom() < 9);
     container.classList.toggle("stations-detailed", map.getZoom() >= 9);
+    container.classList.toggle("simple-map-mode", cb.current.simpleMode);
+    container.classList.toggle("simple-map-large-markers", cb.current.largeMarkers);
+    if (!cb.current.simpleMode || map.getZoom() >= 9) {
+      for (const { marker } of stationMarkersRef.current.values()) {
+        const element = marker.getElement();
+        if (element) { element.style.display = ""; element.style.pointerEvents = ""; }
+      }
+      return;
+    }
+    // At regional scales keep one readable observation in each screen cell. The
+    // full network remains loaded and selectable through search and the station list.
+    const cell = map.getZoom() < 6.5 ? 105 : map.getZoom() < 8 ? 84 : 66;
+    const occupied = new Set<string>();
+    for (const [id, entry] of stationMarkersRef.current) {
+      const point = map.latLngToContainerPoint(entry.marker.getLatLng());
+      const key = `${Math.floor(point.x / cell)}:${Math.floor(point.y / cell)}`;
+      const selected = id === cb.current.selectedId;
+      const show = selected || !occupied.has(key);
+      if (show) occupied.add(key);
+      const element = entry.marker.getElement();
+      if (element) { element.style.display = show ? "" : "none"; element.style.pointerEvents = show ? "auto" : "none"; }
+    }
   }
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!props.focusPlace) { placeMarkerRef.current?.remove(); placeMarkerRef.current = null; return; }
+    const icon = L.divIcon({ className: "simple-place-icon", html: `<span aria-hidden="true"></span><b>${esc(props.focusPlace.name)}</b>`, iconSize: [36, 44], iconAnchor: [18, 38] });
+    if (placeMarkerRef.current) {
+      placeMarkerRef.current.setLatLng([props.focusPlace.lat, props.focusPlace.lon]);
+      placeMarkerRef.current.setIcon(icon);
+      placeMarkerRef.current.getElement()?.setAttribute("aria-label", `Località selezionata: ${props.focusPlace.name}`);
+    } else {
+      placeMarkerRef.current = L.marker([props.focusPlace.lat, props.focusPlace.lon], { icon, keyboard: true, title: `Località selezionata: ${props.focusPlace.name}`, zIndexOffset: 100000 }).addTo(map);
+    }
+  }, [props.focusPlace]);
 
   // Keep two radar surfaces mounted; reveal the replacement only after every tile is ready.
   useEffect(() => {
