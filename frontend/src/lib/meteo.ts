@@ -311,13 +311,6 @@ export function windDirLabel(deg: number | null): string {
 }
 
 export const AROME_PRECIP_KEY = "precip_1h";
-// Fallback per vecchi manifest AROME: stessa palette esatta dei PNG
-// prodotti da scripts/update_arome_hd.py (PALETTE, da 0.1 a 80 mm).
-export const AROME_PRECIP_STOPS: [number, [number, number, number]][] = [
-  [0.1, [125, 226, 255]], [0.5, [45, 153, 238]], [1, [34, 187, 197]],
-  [2, [50, 183, 101]], [5, [224, 213, 50]], [10, [242, 145, 43]],
-  [20, [224, 61, 52]], [40, [180, 42, 160]], [80, [255, 132, 232]],
-];
 export const AROME_NOTES: Record<string, string> = {
   [AROME_PRECIP_KEY]: "Accumulo totale previsto nell'ora precedente, differenziato dai cumulati GRIB2.",
   tmaxrun: "Massimo campionato sui valori orari dall'inizio della corsa alla scadenza selezionata; non è il massimo del giorno civile.",

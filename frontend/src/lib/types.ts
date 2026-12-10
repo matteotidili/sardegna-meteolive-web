@@ -131,7 +131,13 @@ export interface AromeParameter {
   unit: string;
   group: string;
   scale: string;
+  mode?: "continuous" | "discrete" | "rgb-composite" | "categorical";
+  palette_status?: string;
   stops: [number, RGB][];
+  classes?: [number, number, RGB][];
+  underflow_color?: RGB | null;
+  overflow_color?: RGB | null;
+  scale_metadata?: Record<string, unknown>;
   phase_colors: Record<string, RGB> | null;
 }
 
@@ -153,6 +159,7 @@ export interface AromeResponse {
   bounds: [number, number][];
   domain_note: string | null;
   product_url_template: string;
+  palette_version?: string;
   parameters: AromeParameter[];
   numeric_fields?: Record<string, AromeNumericField>;
   /** Colori e soglie esatti usati dal renderer PNG della precipitazione oraria. */

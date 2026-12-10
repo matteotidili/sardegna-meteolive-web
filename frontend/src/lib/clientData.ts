@@ -396,7 +396,12 @@ async function getAromeFrom(file: string): Promise<AromeResponse> {
   const horizon = Number(d.forecast_horizon_hours ?? 0);
   const parameters: AromeParameter[] = Object.entries((d.parameters ?? {}) as Record<string, Json>).map(([key, p]) => ({
     key, label: String(p.label ?? key), unit: String(p.unit ?? ""), group: String(p.group ?? ""), scale: String(p.scale ?? ""),
+    mode: p.mode as AromeParameter["mode"], palette_status: String(p.palette_status ?? ""),
     stops: (p.stops as AromeParameter["stops"]) ?? [], phase_colors: (p.phase_colors as AromeParameter["phase_colors"]) ?? null,
+    classes: (p.classes as AromeParameter["classes"]) ?? [],
+    underflow_color: (p.underflow_color as AromeParameter["underflow_color"]) ?? null,
+    overflow_color: (p.overflow_color as AromeParameter["overflow_color"]) ?? null,
+    scale_metadata: (p.scale_metadata as AromeParameter["scale_metadata"]) ?? {},
   }));
   const tpl = aromeAsset(String(d.product_path_template ?? "data/arome/products/{parameter}/h{lead:02d}.webp"), runTime).replace("{lead:02d}", "{lead}");
   return {
@@ -405,6 +410,7 @@ async function getAromeFrom(file: string): Promise<AromeResponse> {
     run_age_hours: Math.round(((Date.now() - run.getTime()) / 3600000) * 10) / 10, horizon_hours: horizon,
     bounds: (d.bounds as [number, number][]) ?? [], domain_note: (d.domain_note as string) ?? null,
     product_url_template: tpl, parameters,
+    palette_version: typeof d.palette_version === "string" ? d.palette_version : undefined,
     numeric_fields: (d.numeric_fields && typeof d.numeric_fields === "object"
       ? Object.fromEntries(Object.entries(d.numeric_fields as Record<string, AromeNumericField>).map(([key, field]) => [key, proxiedNumericField(field, proxyBase)]))
       : undefined),

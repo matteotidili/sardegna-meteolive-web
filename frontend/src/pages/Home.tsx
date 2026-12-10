@@ -698,8 +698,9 @@ export default function Home() {
 
   const aromeMeta = arome?.parameters.find((p) => p.key === aromeParam);
   const aromePointStops = aromeParam === AROME_PRECIP_KEY ? arome?.hourly_precip_stops : aromeMeta?.stops;
+  const aromePointHasPalette = aromeParam === "cloud_layers" || Boolean(aromePointStops?.length) || Boolean(aromeMeta?.classes?.length);
   const aromePointRequest = useMemo(() => {
-    if (!aromePoint || anim !== "arome" || !aromeUrl || readyKey !== `overlay:${aromeUrl}` || !arome || (aromeParam !== "cloud_layers" && !aromePointStops?.length)) return null;
+    if (!aromePoint || anim !== "arome" || !aromeUrl || readyKey !== `overlay:${aromeUrl}` || !arome || !aromePointHasPalette) return null;
     return {
       ...aromePoint, url: aromeUrl, bounds: arome.bounds, key: aromeParam,
       label: aromeParam === AROME_PRECIP_KEY ? "Precipitazione oraria" : aromeMeta?.label ?? aromeParam,
@@ -710,7 +711,7 @@ export default function Home() {
         ? arome.product_url_template.replace("{parameter}", "t2m").replace("{lead}", String(aromeFrames[lIdx]?.lead_hours ?? 0).padStart(2, "0"))
         : undefined,
     };
-  }, [aromePoint, anim, aromeUrl, readyKey, arome, aromeParam, aromePointStops, aromeMeta, aromeFrames, lIdx]);
+  }, [aromePoint, anim, aromeUrl, readyKey, arome, aromeParam, aromePointStops, aromePointHasPalette, aromeMeta, aromeFrames, lIdx]);
   const aromePointQ = useAromePoint(aromePointRequest);
   const satelliteLegend = useMemo<React.ReactNode>(() => {
     if (satProduct === "sandwich") return undefined;
