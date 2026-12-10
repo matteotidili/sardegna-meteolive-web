@@ -1,5 +1,5 @@
 import type { AromeParameter } from "@/lib/types";
-import { AROME_PRECIP_STOPS, PHASE_LABELS, RAIN_GRADIENT, RATE_GRADIENT, TEMP_GRADIENT, type ParamDef } from "@/lib/meteo";
+import { PHASE_LABELS, RAIN_GRADIENT, RATE_GRADIENT, TEMP_GRADIENT, type ParamDef } from "@/lib/meteo";
 import { DPC_LEGEND } from "@/lib/dpcRadar";
 import { LIVE_WIND_STOPS } from "@/lib/liveWind";
 
@@ -81,8 +81,35 @@ export function AromeLegend({ meta, isPrecip, hourlyPrecipStops }: {
       <p className="mt-2 text-[9px] text-slate-500">La sovrapposizione combina i livelli RGB; il colore non indica quota o copertura totale.</p>
     </div>;
   }
+  if (meta?.mode === "discrete" && meta.classes?.length) {
+    const classes = meta.classes;
+    const boundaries = [classes[0][0], ...classes.map((item) => item[1])];
+    const tickIndices = [0, 5, 10, 15, 20, 25, boundaries.length - 1].filter((i) => i < boundaries.length);
+    const segmentCount = classes.length + 2;
+    const min = boundaries[0], max = boundaries[boundaries.length - 1];
+    return (
+      <div className="mt-2 rounded-xl border border-sky-900/70 bg-slate-950/90 p-2.5 text-slate-200 shadow-xl backdrop-blur-xl" data-testid="arome-legend" data-scale={meta.scale} data-palette-mode="discrete">
+        <div className="mb-2 flex items-center justify-between gap-3">
+          <span className="min-w-0 truncate text-[10px] font-semibold">{meta.label}</span>
+          <span className="shrink-0 rounded-full bg-sky-950 px-2 py-0.5 text-[9px] text-sky-200">{meta.unit} · LaMMA</span>
+        </div>
+        <div className="grid h-3 overflow-hidden rounded-full border border-white/10" role="img" aria-label={`Scala discreta ${meta.unit}: ${classes.length} classi LaMMA da ${min} a ${max}`} style={{ gridTemplateColumns: `repeat(${segmentCount}, minmax(0, 1fr))` }}>
+          <span style={{ background: rgb(meta.underflow_color ?? classes[0][2]) }} />
+          {classes.map(([low, high, color]) => <span key={`${low}-${high}`} style={{ background: rgb(color) }} />)}
+          <span style={{ background: rgb(meta.overflow_color ?? classes[classes.length - 1][2]) }} />
+        </div>
+        <div className="relative mt-1 h-3.5 w-full font-num text-[9px] tabular-nums text-slate-300">
+          {tickIndices.map((i) => <span key={i} className="absolute whitespace-nowrap" style={{ left: `${((i + 1) / segmentCount) * 100}%`, transform: i === 0 ? undefined : i === boundaries.length - 1 ? "translateX(-100%)" : "translateX(-50%)" }}>{String(boundaries[i]).replace(".", ",")}</span>)}
+        </div>
+        <div className="mt-0.5 flex items-center justify-between gap-2 text-[9px] text-slate-500">
+          <span>{typeof meta.scale_metadata?.legend_note === "string" ? meta.scale_metadata.legend_note : "Classi discrete · sotto/sopra scala inclusi"}</span>
+          <span className="shrink-0 font-num">cella 0,01°</span>
+        </div>
+      </div>
+    );
+  }
   // Soglie e colori provengono dal manifest usato per generare i raster.
-  const stops = isPrecip ? hourlyPrecipStops?.length ? hourlyPrecipStops : AROME_PRECIP_STOPS : meta?.stops ?? [];
+  const stops = isPrecip ? hourlyPrecipStops ?? [] : meta?.stops ?? [];
   if (!stops.length) return null;
   const n = stops.length;
   const rainfall = isPrecip || meta?.scale === "precip" || meta?.scale === "precip_total";
