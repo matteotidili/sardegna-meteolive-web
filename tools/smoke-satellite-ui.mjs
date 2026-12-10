@@ -51,7 +51,7 @@ async function scenario(name, viewport, mobile) {
   });
   await page.goto(site + "?diagnostica=satellite&satellite-smoke=" + Date.now(), { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.getByTestId("app-root").waitFor({ timeout: 30000 });
-  if (mobile) await page.getByTestId("mobile-layers-sheet-trigger").click();
+  if (mobile) await page.getByTestId("mobile-nav-satellite").click();
   const startOpen = Date.now();
   await page.getByTestId("layer-toggle-sat-vis06").click();
   if (mobile) await page.keyboard.press("Escape");
