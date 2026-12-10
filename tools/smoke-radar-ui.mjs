@@ -135,13 +135,18 @@ async function scenario(name, viewport, mobile) {
   assert.equal(source.png, true, "File PNG numerico deve essere leggibile dal canvas senza blocco CORS");
   console.log("NUMERIC CORS+CANVAS OK", JSON.stringify(source));
 
-  if (mobile) await page.getByTestId("mobile-nav-radar").click();
+  if (mobile) {
+    // Mobile newcomers use the simple mode; open radar from its own category.
+    await page.getByTestId("simple-nav-products").click();
+    await page.getByTestId("simple-product-radar").click();
+    await page.getByTestId("layer-toggle-radar-vmi").click();
+    await page.getByTestId("simple-bottom-sheet").waitFor({ state: "hidden", timeout: 10000 });
+  }
   if (!mobile) {
     await page.waitForFunction(() => /\d+\s+stazioni/i.test(document.body.innerText), undefined, { timeout: 30000 });
     assert.equal(await page.getByText(/Agro di Aratha/i).count(), 0, "Agro di Aratha deve restare esclusa dalla webapp");
   }
-  await page.getByTestId("layer-toggle-radar-vmi").click();
-  if (mobile) await page.keyboard.press("Escape");
+  if (!mobile) await page.getByTestId("layer-toggle-radar-vmi").click();
   await page.getByText("Radar DPC VMI · osservato").first().waitFor({ timeout: 45000 });
 
   const canvas = page.getByTestId("map-canvas");
