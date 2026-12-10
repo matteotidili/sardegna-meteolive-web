@@ -67,7 +67,6 @@ export default function Home() {
   const [simpleFavorites, setSimpleFavorites] = usePersistentState<SearchPlace[]>("simple-favorites", []);
   const [simplePrimaryFavoriteId, setSimplePrimaryFavoriteId] = usePersistentState<string | null>("simple-primary-favorite", null);
   const primaryFavoriteInitialized = useRef(false);
-  const [simpleProductCategory, setSimpleProductCategory] = useState<"stations" | "maps" | "radar" | "satellite" | "models" | null>(null);
   const [accessibilityOpen, setAccessibilityOpen] = useState(false);
   const [basemap, setBasemap] = usePersistentState<Basemap>("basemap", "dark");
   const [paramKey, setParamKey] = usePersistentState<ParamKey>("parameter", "temp");
@@ -260,7 +259,7 @@ export default function Home() {
     ? distanceKm(simpleSelectedPlace.lat, simpleSelectedPlace.lon, simpleCardStation.lat, simpleCardStation.lon) : null;
   const simpleCardNearby = simpleCardStation ? simpleNearby.filter((item) => item.station.id !== simpleCardStation.id) : simpleNearby;
   const simpleCardTime = simpleCardStation?.last ? fmtTime(simpleCardStation.last) : "n.d.";
-  const chooseSimplePlace = (place: SearchPlace) => {
+  const chooseSimplePlace = useCallback((place: SearchPlace) => {
     setSimplePlace(place); setSimpleError("");
     const station = place.stationId ? all.find((item) => item.id === place.stationId) : all
       .filter((item) => item.temp != null && !item.rain_only && item.freshness !== "unavailable")
@@ -270,13 +269,13 @@ export default function Home() {
     setSelectedId(station?.id ?? null);
     setFlyTo({ lat: place.lat, lon: place.lon, seq: Date.now() });
     if (!isDesktop) setSheet("none");
-  };
+  }, [all, isDesktop]);
   useEffect(() => {
     if (primaryFavoriteInitialized.current) return;
     primaryFavoriteInitialized.current = true;
     const primary = simpleFavorites.find((place) => place.id === simplePrimaryFavoriteId);
     if (primary) chooseSimplePlace(primary);
-  }, [simpleFavorites, simplePrimaryFavoriteId]);
+  }, [simpleFavorites, simplePrimaryFavoriteId, chooseSimplePlace]);
   const useSimpleGeolocation = () => {
     if (!navigator.geolocation) { setSimpleError("La posizione non è disponibile in questo browser."); return; }
     setSimpleError("Ricerca della posizione in corso…");
@@ -299,16 +298,21 @@ export default function Home() {
     setSimplePrimaryFavoriteId(place.id);
   };
   const simpleFavoriteSummaries = useMemo(() => Object.fromEntries(simpleFavorites.map((place) => {
-    const station = place.stationId ? all.find((item) => item.id === place.stationId) : all
+    const candidate = place.stationId ? all.find((item) => item.id === place.stationId)
+      ? { item: all.find((item) => item.id === place.stationId)!, distance: 0 }
+      : undefined : all
       .filter((item) => item.temp != null && !item.rain_only && item.freshness !== "unavailable")
       .map((item) => ({ item, distance: distanceKm(place.lat, place.lon, item.lat, item.lon), sameTown: place.kind === "comune" && item.name.toLocaleLowerCase("it-IT").startsWith(place.name.toLocaleLowerCase("it-IT")) }))
       .sort((a, b) => Number(b.sameTown) - Number(a.sameTown) || a.distance - b.distance || (a.item.age_min ?? Infinity) - (b.item.age_min ?? Infinity))
-      .find((candidate) => candidate.distance <= 20)?.item;
+      .find((item) => item.distance <= 20);
+    const station = candidate?.item;
     return [place.id, station ? {
       current: station.temp == null ? "n.d." : `${station.temp.toLocaleString("it-IT", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}°C`,
       min: station.is_today && station.tmin != null ? `${station.tmin.toLocaleString("it-IT", { maximumFractionDigits: 1 })}°C` : "n.d.",
       max: station.is_today && station.tmax != null ? `${station.tmax.toLocaleString("it-IT", { maximumFractionDigits: 1 })}°C` : "n.d.",
       time: station.last ? `Osservazione delle ${fmtTime(station.last)}` : "Orario dell’osservazione non disponibile",
+      source: place.kind === "centralina" || candidate!.distance < 1 ? `Osservazione da ${station.name}`
+        : `Da ${station.name} · ${candidate!.distance.toLocaleString("it-IT", { maximumFractionDigits: 1 })} km`,
     } : null] as const;
   })), [simpleFavorites, all]);
 
@@ -1115,8 +1119,7 @@ export default function Home() {
         onPick={chooseSimplePlace}
         onNearMe={useSimpleGeolocation}
         onToggleFavorite={toggleSimpleFavorite}
-        onAdvanced={() => { setExperienceMode("advanced"); setSimpleProductCategory(null); }}
-        onProduct={(category) => setSimpleProductCategory(category)}
+        onAdvanced={() => setExperienceMode("advanced")}
         renderStationParameters={simpleStationParameters}
         renderProductControls={simpleProductControls}
         onPreferences={(name, value) => {

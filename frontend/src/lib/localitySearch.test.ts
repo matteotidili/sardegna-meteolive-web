@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { distanceKm, normalizePlaceName, searchPlaces, type Municipality } from "./localitySearch";
 import type { Station } from "./types";
+import municipalities from "@/data/sardegna-comuni.json";
 
 const towns: Municipality[] = [
   { name: "Bitti", province: "NU", lat: 40.48, lon: 9.38, code: "091008" },
@@ -11,6 +12,10 @@ const station = {
 } as Station;
 
 describe("simple-mode locality search", () => {
+  it("includes the 377 Sardinian municipalities in the local index", () => {
+    expect(municipalities).toHaveLength(377);
+    expect(new Set(municipalities.map((town) => town.code)).size).toBe(377);
+  });
   it("normalizes accents and apostrophes", () => {
     expect(normalizePlaceName("Sant’Antioco")).toBe("sant antioco");
   });
