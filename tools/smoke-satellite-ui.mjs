@@ -51,10 +51,16 @@ async function scenario(name, viewport, mobile) {
   });
   await page.goto(site + "?diagnostica=satellite&satellite-smoke=" + Date.now(), { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.getByTestId("app-root").waitFor({ timeout: 30000 });
-  if (mobile) await page.getByTestId("mobile-nav-satellite").click();
+  if (mobile) {
+    // New users start in simple mode on phones. Reach the satellite product
+    // through its intended category instead of the advanced-mode navbar.
+    await page.getByTestId("simple-nav-products").click();
+    await page.getByTestId("simple-product-satellite").click();
+    await page.getByTestId("layer-toggle-sat-vis06").waitFor({ timeout: 30000 });
+  }
   const startOpen = Date.now();
   await page.getByTestId("layer-toggle-sat-vis06").click();
-  if (mobile) await page.keyboard.press("Escape");
+  if (mobile) await page.getByTestId("simple-bottom-sheet").waitFor({ state: "hidden", timeout: 10000 });
   const label = page.getByTestId("timeline-current-label");
   await label.waitFor({ timeout: 60000 });
   await page.waitForFunction(() => {
