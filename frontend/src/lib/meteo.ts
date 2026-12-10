@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 5008)
-Total output lines: 337
-
 import type { Freshness, Station } from "@/lib/types";
 
 export type ParamKey =
@@ -147,7 +144,7 @@ export const PARAM_BY_KEY = Object.fromEntries(PARAMS.map((p) => [p.key, p])) as
 export const networkGroup = (network: string) => ["meteoproject", "local"].includes(network) ? "ecowitt" : network;
 
 export const NETWORK_META: Record<string, { label: string; short: string; color: string }> = {
-  "dpcn-sardegna": { label: "Met…8 tokens truncated…color: "#38BDF8" },
+  "dpcn-sardegna": { label: "MeteoHub / DPCN", short: "DPCN", color: "#38BDF8" },
   "aeronautica-militare": { label: "Aeronautica Militare", short: "AM", color: "#FBBF24" },
   ecowitt: { label: "Amatoriali", short: "Amatoriali", color: "#4ADE80" },
   meteonetwork: { label: "MeteoNetwork", short: "MNW", color: "#F472B6" },
