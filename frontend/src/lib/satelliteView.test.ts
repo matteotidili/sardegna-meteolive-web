@@ -46,13 +46,13 @@ describe("Mediterranean satellite archive", () => {
     expect(satelliteDetailBounds(domain, [44, 13, 36, 5], 8)).not.toEqual([[37.8, 6.8], [42.4, 11.3]]);
   });
 
-  it("maps the six retained satellite products to shared archive packages and keeps a direct WMS fallback", () => {
+  it("maps the six retained satellite products to shared archive packages without browser WMS fallbacks", () => {
     const bounds: [number, number][] = [[37.8, 6.8], [42.4, 11.3]];
     const direct = "https://view.eumetsat.int/geoserver/mtg_fd/ir105_hrfi/ows?time=2026-12-05T16%3A20%3A00Z";
     const time = "2026-12-05T16:20:00Z";
     const sandwich = new URL(satelliteArchiveUrl("mtg_fd:ir105_hrfi", "mtg_fd_ir105_hrfi_style_02", bounds, time, direct, "image/png")!);
     expect(sandwich.pathname).toBe("/satellite-frame/ir105-sandwich/sardegna/20261205T1620Z.png");
-    expect(sandwich.searchParams.get("fallback")).toBe(direct);
+    expect(sandwich.searchParams.has("fallback")).toBe(false);
     const products: Array<[string, string, string]> = [
       ["mtg_fd:ir105_hrfi", "", "image/jpeg"], ["mtg_fd:vis06_hrfi", "", "image/jpeg"],
       ["msg_fes:rdt", "", "image/png"], ["mtg_fd:rgb_geocolour", "", "image/png"],
