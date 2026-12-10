@@ -20,6 +20,7 @@ async function scenario(name, viewport, mobile) {
   const errors = [];
   const maps = [];
   const archiveResponses = [];
+  const detailResponses = [];
   const diagnostics = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => {
@@ -31,17 +32,22 @@ async function scenario(name, viewport, mobile) {
   page.on("request", (request) => {
     const u = new URL(request.url());
     if (u.hostname === "view.eumetsat.int" && u.searchParams.get("request") === "GetMap") maps.push(u);
-    // The browser consumes the Cloudflare archive first. On an archived hit,
-    // EUMETSAT is contacted by the Worker, so no browser-side GetMap exists.
-    if (u.hostname === "sardegna-meteolive-arome.matteotidili.workers.dev" && u.pathname.startsWith("/satellite-frame/")) {
-      archiveResponses.push({ url: u.href, status: null });
+    // Archive panoramas use /satellite-frame. Native-resolution viewport crops
+    // use the bounded Worker proxy; neither path may issue a browser-side WMS.
+    if (u.hostname === "sardegna-meteolive-arome.matteotidili.workers.dev") {
+      if (u.pathname.startsWith("/satellite-frame/")) archiveResponses.push({ url: u.href, status: null, headers: null });
+      if (u.pathname.startsWith("/satellite-detail/")) detailResponses.push({ url: u.href, status: null, headers: null });
     }
   });
   page.on("response", (response) => {
     const u = new URL(response.url());
-    if (u.hostname !== "sardegna-meteolive-arome.matteotidili.workers.dev" || !u.pathname.startsWith("/satellite-frame/")) return;
-    const request = archiveResponses.findLast((entry) => entry.url === u.href && entry.status === null);
+    if (u.hostname !== "sardegna-meteolive-arome.matteotidili.workers.dev") return;
+    const entries = u.pathname.startsWith("/satellite-frame/") ? archiveResponses
+      : u.pathname.startsWith("/satellite-detail/") ? detailResponses : null;
+    if (!entries) return;
+    const request = entries.findLast((entry) => entry.url === u.href && entry.status === null);
     if (request) request.status = response.status();
+    if (request) request.headers = response.headers();
   });
   await page.goto(site + "?diagnostica=satellite&satellite-smoke=" + Date.now(), { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.getByTestId("app-root").waitFor({ timeout: 30000 });
@@ -58,15 +64,22 @@ async function scenario(name, viewport, mobile) {
   const coldOpenMs = Date.now() - startOpen;
   const firstFrame = page.locator("img.leaflet-image-layer").last();
   const firstSrc = await firstFrame.getAttribute("src");
-  assert.match(firstSrc || "", /^blob:/, name + ": il raster preparato deve essere visualizzato");
+  assert.ok(/^blob:/.test(firstSrc || "")
+    || /^https:\/\/sardegna-meteolive-arome\.matteotidili\.workers\.dev\/satellite-(?:frame|detail)\//.test(firstSrc || ""),
+  name + ": il raster deve provenire dalla cache decodificata o dal Worker Cloudflare");
   assert.equal(await page.locator("img.leaflet-image-layer").count(), 1, name + ": deve restare un solo overlay satellitare");
-  assert.ok(archiveResponses.length >= 1 || maps.length >= 1,
-    name + ": il frame deve essere richiesto all’archivio Cloudflare oppure al WMS di ripiego per i bounds non archiviati");
-  const archiveHit = archiveResponses.some((response) => response.status >= 200 && response.status < 300);
-  const directFallback = maps.length > 0 && maps.every((u) => u.searchParams.get("width") === "2048");
-  assert.ok(archiveHit || directFallback,
-    name + ": serve una risposta valida dall’archivio Cloudflare o il fallback WMS nativo da 2048 px");
-  if (maps.length) assert.equal(maps[0].searchParams.get("width"), "2048", name + ": il fallback WMS deve mantenere la risoluzione nativa");
+  assert.ok(archiveResponses.length >= 1 || detailResponses.length >= 1,
+    name + ": il frame deve passare dall’archivio o dal proxy ad alta definizione del Worker");
+  assert.equal(maps.length, 0, name + ": nessun GetMap diretto dal browser verso EUMETSAT");
+  const archiveHit = archiveResponses.some((response) => response.status >= 200 && response.status < 300
+    && response.headers?.["x-satellite-source"] === "kv");
+  const workerDetail = detailResponses.some((response) => response.status >= 200 && response.status < 300);
+  assert.ok(archiveHit || workerDetail,
+    name + ": il raster deve essere servito dall’archivio KV o dal proxy Worker per i crop nativi");
+  for (const response of detailResponses.filter((item) => item.status >= 200 && item.status < 300)) {
+    const detailUrl = new URL(response.url);
+    assert.equal(detailUrl.searchParams.get("width"), "2048", name + ": il crop Worker deve mantenere la risoluzione nativa");
+  }
 
   const firstTime = await label.innerText();
   const slider = page.getByTestId("radar-timeline-slider");
@@ -75,7 +88,6 @@ async function scenario(name, viewport, mobile) {
     const frames = [...document.querySelectorAll("img.leaflet-image-layer")];
     return labelText === arg.time && frames.length === 1 && frames[0].complete && frames[0].naturalWidth >= 2048;
   };
-  const firstMapTime = maps[0]?.searchParams.get("time");
   const firstArchiveUrl = archiveResponses[0]?.url ?? null;
   const startNeighbor = Date.now();
   await slider.press("ArrowLeft");
@@ -89,19 +101,17 @@ async function scenario(name, viewport, mobile) {
   const neighborTime = await label.innerText();
   const neighborSrc = await page.locator("img.leaflet-image-layer").last().getAttribute("src");
 
-  const firstRequestCount = firstMapTime ? maps.filter((u) => u.searchParams.get("time") === firstMapTime).length : 0;
   const firstArchiveRequestCount = firstArchiveUrl
     ? archiveResponses.filter((entry) => entry.url === firstArchiveUrl).length : 0;
   const startWarm = Date.now();
   await slider.press("ArrowRight");
   await page.waitForFunction(frameReady, { time: firstTime, src: firstSrc }, { timeout: 10000 });
   const warmScrubMs = Date.now() - startWarm;
-  if (firstMapTime) assert.equal(maps.filter((u) => u.searchParams.get("time") === firstMapTime).length, firstRequestCount,
-    name + ": il ritorno al frame già decodificato non deve inviare una nuova GetMap");
   if (firstArchiveUrl) assert.equal(archiveResponses.filter((entry) => entry.url === firstArchiveUrl).length, firstArchiveRequestCount,
     name + ": il ritorno al frame già decodificato non deve richiedere di nuovo il frame all’archivio");
-  assert.match(await page.locator("img.leaflet-image-layer").last().getAttribute("src") || "", /^blob:/,
-    name + ": il frame riutilizzato deve provenire dalla cache decodificata");
+  const reusedSrc = await page.locator("img.leaflet-image-layer").last().getAttribute("src") || "";
+  assert.equal(reusedSrc, firstSrc, name + ": il frame riutilizzato deve mantenere la stessa risorsa pronta");
+  assert.equal(maps.length, 0, name + ": lo scorrimento non deve generare GetMap dirette dal browser");
 
   await slider.press("ArrowLeft");
   await page.waitForFunction((arg) => {
@@ -130,10 +140,12 @@ async function scenario(name, viewport, mobile) {
     neighbor_load_ms: neighborLoadMs,
     warm_scrub_ms: warmScrubMs,
     animation_step_ms: animationStepMs,
-    direct_wms_fallbacks: maps.length,
+    direct_browser_wms_requests: maps.length,
     archive_requests: archiveResponses.length,
     archive_statuses: archiveResponses.map((response) => response.status),
-    native_width: maps[0]?.searchParams.get("width") ?? "archivio",
+    detail_requests: detailResponses.length,
+    detail_statuses: detailResponses.map((response) => response.status),
+    native_width: detailResponses[0] ? new URL(detailResponses[0].url).searchParams.get("width") : "archivio",
     raster: await firstFrame.evaluate((img) => ({ width: img.naturalWidth, height: img.naturalHeight })),
     cache: diagnostics.at(-1) ?? null,
     errors,
