@@ -10,6 +10,7 @@ test.describe("modalità semplice pubblicata", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.addInitScript(() => {
       localStorage.setItem("smm2:experience-mode", JSON.stringify("simple"));
+      localStorage.setItem("smm2:basemap", JSON.stringify("dark"));
       localStorage.setItem("smm2:view", JSON.stringify({ center: [40.8, 8.5], zoom: 8 }));
     });
     await page.goto(site, { waitUntil: "domcontentloaded" });
@@ -90,7 +91,7 @@ test.describe("modalità semplice pubblicata", () => {
     await page.addInitScript(() => {
       localStorage.setItem("smm2:experience-mode", JSON.stringify("simple"));
       localStorage.setItem("smm2:active-layer", JSON.stringify("arome"));
-      localStorage.setItem("smm2:aromeParam", JSON.stringify("t2m"));
+      localStorage.setItem("smm2:aromeParam", JSON.stringify("precip_1h"));
     });
     await page.goto(site, { waitUntil: "domcontentloaded" });
     await expect(page.getByTestId("simple-mode")).toBeVisible({ timeout: 30_000 });
@@ -142,7 +143,7 @@ test.describe("modalità semplice pubblicata", () => {
     await expect(aromeToggle).toHaveAttribute("aria-pressed", "false");
     await aromeToggle.click();
     await expect(page.getByTestId("timeline-player")).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByTestId("arome-param-option-t2m")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("arome-param-option-precip_1h")).toHaveAttribute("aria-selected", "true");
   });
 
   test("su desktop conserva la modalità avanzata e permette il passaggio a quella semplice", async ({ page }) => {
