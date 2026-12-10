@@ -792,6 +792,34 @@ export default function Home() {
   ) : null;
 
   type MobileCategory = Exclude<MobileSheet, "none" | "stations">;
+  const activateSimpleProduct = (category: MobileCategory | "stations") => {
+    if (experienceMode !== "simple") return;
+    setSelectedId(null);
+    setRadarPoint(null);
+    setAromePoint(null);
+    setThermalPoint(null);
+    setRadarIdx(null);
+    setLeadIdx(null);
+    setMarineIdx(null);
+    setPlaying(false);
+    if (category === "stations") {
+      setAnim("none");
+      setAccumulation(null);
+      setThermalEnabled(false);
+    } else if (category === "maps") {
+      // A newly enabled interpolated map replaces the previous main product.
+      // Turning it off leaves the map without a main meteorological overlay.
+      if (!thermalEnabled) {
+        setAnim("none");
+        setAccumulation(null);
+      }
+    } else {
+      // The selected control already chose the new animated product (or DPC
+      // accumulation). Remove the previous interpolated field and its query.
+      setThermalEnabled(false);
+      if (category !== "radar") setAccumulation(null);
+    }
+  };
   const layerPanel = (category?: MobileCategory, onProductSelected?: () => void) => (
     <Suspense fallback={<div className="p-3 text-xs text-slate-400" role="status">Caricamento dei controlli…</div>}>
     <LayerPanel category={category} onProductSelected={onProductSelected} thermalEnabled={thermalEnabled} setThermalEnabled={(value)=>{setThermalEnabled(value);if(value)setMode3d(false);if(!value)setThermalPoint(null);}}
@@ -851,7 +879,6 @@ export default function Home() {
     </Suspense>
   );
   const openMobileCategory = (category: Exclude<MobileSheet, "none">) => {
-    if (category === "models") setAnim("arome");
     setSheet((current) => current === category ? "none" : category);
     setSheetSnap("middle");
   };
@@ -884,10 +911,11 @@ export default function Home() {
     simpleMode: experienceMode === "simple", largeMarkers: simpleLargeMarkers,
     thermal:thermalLayer, thermalOpacity, showStations:stationsVisible && (!thermalEnabled||thermalDisplay!=="field"), onThermalPoint:setThermalPoint,
   };
+  const stationsLayerVisible = stationsVisible && (!thermalEnabled || thermalDisplay !== "field");
   const legends = (
     <>
-      {thermalEnabled && thermalDisplay!=="stations" && <div className="mb-1"><ThermalMapLegend title={thermalVariable==="temp"?"Temperatura interpolata":thermalVariable==="tmin"?"Minima giornaliera interpolata":"Massima giornaliera interpolata"} /></div>}
-      <StationLegend param={param} showHistoricDay={param.key === "rain_today" && visible.some((station) => stationParameterLabel(station, param) !== param.label)} />
+      {thermalLayer && thermalEnabled && thermalDisplay !== "stations" && <div className="mb-1"><ThermalMapLegend title={thermalVariable==="temp"?"Temperatura interpolata":thermalVariable==="tmin"?"Minima giornaliera interpolata":"Massima giornaliera interpolata"} /></div>}
+      {stationsLayerVisible && <StationLegend param={param} showHistoricDay={param.key === "rain_today" && visible.some((station) => stationParameterLabel(station, param) !== param.label)} />}
       {hydrometersOn && <HydroLegend count={hydrometersQ.data?.length ?? 0} />}
       {accumulationLayer && <DpcAccumulationLegend product={accumulationLayer.product} time={accumulationLayer.time} />}
       {liveWindOn && !mode3d && <LiveWindLegend time={liveWindQ.isError ? "non disponibile" : liveWindTime} />}
@@ -899,6 +927,7 @@ export default function Home() {
     <div className="space-y-3" data-testid="simple-station-parameters">
       <p className="text-sm text-slate-300">Scegli quale dato mostrare sulla mappa.</p>
       <div className="grid grid-cols-2 gap-2">{PARAMS.map((item) => <button key={item.key} type="button" data-testid={`simple-param-${item.key}`} aria-pressed={paramKey === item.key} onClick={() => {
+        activateSimpleProduct("stations");
         if (item.marine) {
           const isIspraParameter = item.key === "water_temp_c" || item.key === "sea_level_m";
           setShowIspraBuoys(isIspraParameter); setShowRonBuoys(!isIspraParameter);
@@ -908,7 +937,8 @@ export default function Home() {
       <div className="flex items-center justify-between rounded-xl border border-slate-700 bg-slate-900 px-3 py-2"><span className="text-sm">Mostra i valori delle centraline</span><button type="button" data-testid="simple-stations-visibility" aria-pressed={stationsVisible} onClick={() => setStationsVisible((value) => !value)} className="min-h-11 min-w-16 rounded-lg border border-slate-600 px-3 font-semibold">{stationsVisible ? "Sì" : "No"}</button></div>
     </div>
   );
-  const simpleProductControls = (category: Exclude<MobileCategory, "stations">, onProductSelected: () => void) => layerPanel(category, onProductSelected);
+  const simpleProductControls = (category: Exclude<MobileCategory, "stations">, onProductSelected: () => void) =>
+    layerPanel(category, () => { activateSimpleProduct(category); onProductSelected(); });
   const simplePreferences = {
     text: simpleTextSize, contrast: simpleHighContrast, markers: simpleLargeMarkers, reduceMotion: simpleReducedMotion,
   };
@@ -1044,7 +1074,7 @@ export default function Home() {
           <div className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-2 right-2 z-20 flex flex-col gap-2" data-testid="mobile-map-controls">
             {selected && <Suspense fallback={null}><StationCard station={selected} param={param} onClose={() => setSelectedId(null)} className="max-h-[45vh] overflow-y-auto" /></Suspense>}
             {timeline}
-            {!selected && !timeline && <div className="self-start">{legends}</div>}
+            {!selected && <div className="self-start">{legends}</div>}
             {sheet !== "none" && <Sheet open modal={false} onOpenChange={(open) => { if (!open) setSheet("none"); }}>
               <SheetContent side="bottom" showCloseButton={false} data-testid="mobile-bottom-sheet" data-category={sheet} data-snap={sheetSnap} className="mobile-bottom-sheet overflow-hidden rounded-t-2xl border-slate-800 bg-slate-900 p-0 text-slate-100">
                 <div className="mobile-sheet-grab-zone px-4 pt-2" onTouchStart={(event) => { sheetTouchStart.current = event.touches[0]?.clientY ?? null; }} onTouchEnd={(event) => {

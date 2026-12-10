@@ -80,6 +80,67 @@ test.describe("modalità semplice pubblicata", () => {
     await expect(page.getByTestId("simple-mode")).toBeVisible();
   });
 
+  test("cambia prodotto senza lasciare timeline meteorologiche inattive", async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(() => {
+      localStorage.setItem("smm2:experience-mode", JSON.stringify("simple"));
+      localStorage.setItem("smm2:active-layer", JSON.stringify("arome"));
+      localStorage.setItem("smm2:aromeParam", JSON.stringify("t2m"));
+    });
+    await page.goto(site, { waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("simple-mode")).toBeVisible({ timeout: 30_000 });
+    const timeline = page.getByTestId("timeline-player");
+    await expect(timeline).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId("timeline-title")).toContainText("AROME HD");
+
+    // Opening categories is navigation only: it must leave the active product on.
+    await page.getByTestId("simple-nav-products").click();
+    await page.getByTestId("simple-product-models").click();
+    await expect(page.getByTestId("timeline-title")).toContainText("AROME HD");
+    await expect(timeline).toBeVisible();
+
+    // Selecting a station parameter replaces AROME and its timeline.
+    await page.getByRole("button", { name: "← Tutti i prodotti" }).click();
+    await page.getByTestId("simple-product-stations").click();
+    await page.getByTestId("simple-param-t2m").click();
+    await expect(page.getByTestId("simple-bottom-sheet")).toBeHidden();
+    await expect(timeline).toBeHidden();
+
+    // Switching among the other simple categories also replaces the old product.
+    await page.getByTestId("simple-nav-products").click();
+    await page.getByTestId("simple-product-maps").click();
+    await page.getByTestId("layer-toggle-thermal-analysis").click();
+    await expect(page.getByTestId("simple-bottom-sheet")).toBeHidden();
+    await expect(timeline).toBeHidden();
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("smm2:active-layer") ?? "null"))).toBe("none");
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("smm2:thermalEnabled") ?? "null"))).toBe(true);
+
+    await page.getByTestId("simple-nav-products").click();
+    await page.getByTestId("simple-product-radar").click();
+    await page.getByTestId("layer-toggle-radar-vmi").click();
+    await expect(page.getByTestId("simple-bottom-sheet")).toBeHidden();
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("smm2:active-layer") ?? "null"))).toBe("radar-VMI");
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("smm2:thermalEnabled") ?? "null"))).toBe(false);
+    expect((await page.getByTestId("timeline-title").allTextContents()).join(" ")).not.toContain("AROME HD");
+
+    await page.getByTestId("simple-nav-products").click();
+    await page.getByTestId("simple-product-satellite").click();
+    await page.getByTestId("layer-toggle-sat-vis06").click();
+    await expect(page.getByTestId("simple-bottom-sheet")).toBeHidden();
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("smm2:active-layer") ?? "null"))).toBe("sat-vis06");
+    expect((await page.getByTestId("timeline-title").allTextContents()).join(" ")).not.toContain("AROME HD");
+
+    // The chosen AROME parameter remains saved, while its old layer is inactive.
+    await page.getByTestId("simple-nav-products").click();
+    await page.getByTestId("simple-product-models").click();
+    const aromeToggle = page.getByTestId("layer-toggle-arome");
+    await expect(aromeToggle).toHaveAttribute("aria-pressed", "false");
+    await aromeToggle.click();
+    await expect(page.getByTestId("timeline-player")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId("arome-param-option-t2m")).toHaveAttribute("aria-selected", "true");
+  });
+
   test("su desktop conserva la modalità avanzata e permette il passaggio a quella semplice", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(site, { waitUntil: "domcontentloaded" });
