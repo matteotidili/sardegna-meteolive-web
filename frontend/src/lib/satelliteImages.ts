@@ -76,24 +76,8 @@ async function fromBlob(blob: Blob, signal: AbortSignal): Promise<Raster> {
 }
 
 async function fetchSatelliteBlob(url: string, signal: AbortSignal) {
-  let response: Response;
-  const archive = url.startsWith("https://sardegna-meteolive-arome.matteotidili.workers.dev/satellite-frame/");
-  let fallback: string | null = null;
-  if (archive) {
-    try {
-      const parsed = new URL(url);
-      const candidate = parsed.searchParams.get("fallback");
-      if (candidate && new URL(candidate).origin === "https://view.eumetsat.int") fallback = candidate;
-    } catch { /* Invalid archive fallback is ignored. */ }
-  }
-  try {
-    response = await fetch(url, { mode: "cors", credentials: "omit", cache: "force-cache", signal });
-    if (!response.ok) throw new Error(`Archivio satellitare HTTP ${response.status}`);
-  } catch (error) {
-    if (!fallback || signal.aborted) throw error;
-    response = await fetch(fallback, { mode: "cors", credentials: "omit", cache: "force-cache", signal });
-    if (!response.ok) throw new Error(`EUMETSAT ha restituito HTTP ${response.status}`);
-  }
+  const response = await fetch(url, { mode: "cors", credentials: "omit", cache: "force-cache", signal });
+  if (!response.ok) throw new Error(`Archivio satellitare HTTP ${response.status}`);
   const blob = await response.blob();
   if (!blob.size || (blob.type && !blob.type.startsWith("image/"))) throw new Error("La risposta satellitare non contiene un'immagine valida");
   return blob;

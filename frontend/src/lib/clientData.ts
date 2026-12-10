@@ -769,39 +769,7 @@ export async function getOpera(_signal?: AbortSignal): Promise<RadarFrames> {
   return { product: "OPERA", latest_time: iso(latest)!, step_minutes: 15, frames };
 }
 
-// ---------------------------------------------------------------- EUMETSAT MTG
-// Use the documented, shared EUMETView WMS endpoint for catalog discovery.
-// Layer-specific endpoints remain in GetMap URLs. Coalesce catalog requests so
-// stacked products and rapid toggles cannot fan out into one request per layer.
-const EUMETVIEW_CAPABILITIES = "https://view.eumetsat.int/geoserver/ows?service=WMS&request=GetCapabilities&version=1.3.0";
-let eumetCapabilitiesCache: { expiresAt: number; promise: Promise<Document> } | null = null;
-
-async function getEumetCapabilities(): Promise<Document> {
-  if (eumetCapabilitiesCache && eumetCapabilitiesCache.expiresAt > Date.now()) return eumetCapabilitiesCache.promise;
-  const promise = fetch(EUMETVIEW_CAPABILITIES, { cache: "no-store", signal: AbortSignal.timeout(15_000) })
-    .then(async (response) => {
-      if (!response.ok) throw new Error(`EUMETView GetCapabilities HTTP ${response.status}`);
-      const xml = new DOMParser().parseFromString(await response.text(), "application/xml");
-      if (xml.getElementsByTagName("parsererror").length || xml.documentElement?.localName?.toLowerCase() !== "wms_capabilities") {
-        throw new Error("Risposta GetCapabilities EUMETView non valida");
-      }
-      return xml;
-    });
-  eumetCapabilitiesCache = { expiresAt: Date.now() + 60_000, promise };
-  try {
-    return await promise;
-  } catch (error) {
-    if (eumetCapabilitiesCache?.promise === promise) eumetCapabilitiesCache = null;
-    throw error;
-  }
-}
-
-const SAT: Record<string, [string, string, string, string, number, boolean]> = {
-  truecolour: ["mtg_fd:rgb_truecolour", "MTG FCI True Colour RGB", "© EUMETSAT · MTG FCI True Colour RGB", "image/jpeg", 10, true],
-  ir105: ["mtg_fd:ir105_hrfi", "MTG FCI IR10.5 µm HRFI", "© EUMETSAT · MTG FCI HRFI IR10.5 µm", "image/jpeg", 10, false],
-  vis06: ["mtg_fd:vis06_hrfi", "MTG FCI VIS0.6 µm HRFI", "© EUMETSAT · MTG FCI HRFI VIS0.6 µm", "image/jpeg", 10, true],
-};
-
+// ---------------------------------------------------------------- EUMETSAT archive
 export function satelliteTimes(text: string, retentionMinutes: number, _stepMinutes: number): { frames: string[] } {
   const intervals: { start: number; end: number; step: number }[] = [];
   const isolated: number[] = [];
@@ -833,143 +801,32 @@ export function satelliteTimes(text: string, retentionMinutes: number, _stepMinu
   return { frames: [...instants].sort((a, b) => a - b).map((at) => new Date(at).toISOString()) };
 }
 
-function satelliteDomain(xml: Document, layer: string): [number, number][] {
-  const node = satelliteLayerNode(xml, layer);
-  let current: Element | null = node ?? null;
-  while (current) {
-    const box = Array.from(current.children).find((c) => c.localName === "EX_GeographicBoundingBox");
-    if (box) {
-      const value = (name: string) => Number(Array.from(box.children).find((c) => c.localName === name)?.textContent);
-      const w = value("westBoundLongitude"), e = value("eastBoundLongitude"), south = value("southBoundLatitude"), north = value("northBoundLatitude");
-      if ([w,e,south,north].every(Number.isFinite) && w < e && south < north) return [[Math.max(-85, south),w],[Math.min(85,north),e]];
-    }
-    current = current.parentElement;
+const SATELLITE_MANIFEST_URL = "https://sardegna-meteolive-arome.matteotidili.workers.dev/satellite-manifest";
+let satelliteManifestCache: { expiresAt: number; promise: Promise<SatelliteFrames[]> } | null = null;
+
+async function getSatelliteManifest(signal?: AbortSignal): Promise<SatelliteFrames[]> {
+  if (satelliteManifestCache && satelliteManifestCache.expiresAt > Date.now()) return satelliteManifestCache.promise;
+  const promise = fetch(SATELLITE_MANIFEST_URL, { cache: "no-store", signal: signal ?? AbortSignal.timeout(15_000) })
+    .then(async (response) => {
+      if (!response.ok) throw new Error(`Archivio satellitare HTTP ${response.status}`);
+      const body = await response.json() as { products?: SatelliteFrames[] };
+      if (!Array.isArray(body.products)) throw new Error("Manifest satellitare non valido");
+      return body.products;
+    });
+  satelliteManifestCache = { expiresAt: Date.now() + 30_000, promise };
+  try { return await promise; }
+  catch (error) {
+    if (satelliteManifestCache?.promise === promise) satelliteManifestCache = null;
+    throw error;
   }
-  throw new Error("Estensione geografica satellitare non disponibile");
-}
-
-/** Resolve metadata from the requested WMS layer, including inherited times. */
-function satelliteLayerNode(xml: Document, layer: string): Element | null {
-  const layers = Array.from(xml.getElementsByTagNameNS("*", "Layer"));
-  const nameOf = (node: Element) => Array.from(node.children).find((child) => child.localName === "Name")?.textContent?.trim();
-  const exact = layers.find((node) => nameOf(node) === layer);
-  if (exact) return exact;
-  const suffix = layer.split(":").at(-1);
-  return layers.find((node) => nameOf(node)?.split(":").at(-1) === suffix) ?? null;
-}
-
-function satelliteTimeDimension(xml: Document, layer: string): Element | null {
-  let current = satelliteLayerNode(xml, layer);
-  while (current) {
-    const dimension = Array.from(current.children).find((child) =>
-      (child.localName === "Dimension" || child.localName === "Extent") && child.getAttribute("name")?.toLowerCase() === "time");
-    if (dimension) return dimension;
-    current = current.parentElement;
-  }
-  return null;
-}
-
-async function getRgbSatellite(product: string, _signal?: AbortSignal): Promise<SatelliteFrames> {
-  const cloud = product === "cloudtype";
-  const layer = cloud ? "rgb_cloudtype" : "rgb_geocolour";
-  const wms_url = `https://view.eumetsat.int/geoserver/mtg_fd/${layer}/ows`;
-  const xml = await getEumetCapabilities();
-  const dimension = satelliteTimeDimension(xml, `mtg_fd:${layer}`);
-  const parts = dimension?.textContent?.trim().split("/") ?? [];
-  const end = Date.parse(dimension?.getAttribute("default") ?? parts[1] ?? "");
-  const minutes = Number(parts[2]?.match(/^PT(\d+)M$/)?.[1]);
-  if (!Number.isFinite(end) || !minutes) throw new Error("Catalogo temporale RGB non valido");
-  const label = cloud ? "MTG Cloud Type RGB" : "MTG GeoColour RGB";
-  const frames = Array.from({ length: 19 }, (_, i) => new Date(end - (18-i)*minutes*60000).toISOString());
-  return { product, label, layer, attribution: `© EUMETSAT · ${label}`, format: "image/png", step_minutes: minutes,
-    wms_url, bounds: satelliteDomain(xml, layer), frames, latest: new Date(end).toISOString(), daytime_only: cloud };
-}
-
-async function getRdtSatellite(_signal?: AbortSignal): Promise<SatelliteFrames> {
-  const wms_url = "https://view.eumetsat.int/geoserver/msg_fes/rdt/ows";
-  const xml = await getEumetCapabilities();
-  const dimension = satelliteTimeDimension(xml, "msg_fes:rdt");
-  const parts = dimension?.textContent?.trim().split("/") ?? [];
-  const end = Date.parse(dimension?.getAttribute("default") ?? parts[1] ?? "");
-  const start = Date.parse(parts[0] ?? "");
-  if (!Number.isFinite(end) || parts[2] !== "PT15M") throw new Error("Catalogo temporale RDT non valido");
-  const frames = Array.from({ length: 13 }, (_, i) => end - (12 - i) * 15 * 60000)
-    .filter((t) => !Number.isFinite(start) || t >= start).map((t) => new Date(t).toISOString());
-  return { product: "rdt", label: "RDT · Celle temporalesche", layer: "rdt", attribution: "© EUMETSAT / NWC SAF · Rapidly Developing Thunderstorms",
-    format: "image/png", step_minutes: 15, wms_url, bounds: satelliteDomain(xml, "rdt"), frames,
-    latest: new Date(end).toISOString(), daytime_only: false };
-}
-
-async function getMsgRgbSatellite(product: "eview" | "airmass", _signal?: AbortSignal): Promise<SatelliteFrames> {
-  const layer = product === "eview" ? "rgb_eview" : "rgb_airmass";
-  const label = product === "eview" ? "MSG European HRV RGB" : "MSG Airmass RGB";
-  const wms_url = `https://view.eumetsat.int/geoserver/msg_fes/${layer}/ows`;
-  const xml = await getEumetCapabilities();
-  const dimension = satelliteTimeDimension(xml, `msg_fes:${layer}`);
-  const parts = dimension?.textContent?.trim().split("/") ?? [];
-  const end = Date.parse(dimension?.getAttribute("default") ?? parts[1] ?? "");
-  if (!Number.isFinite(end)) throw new Error("Catalogo temporale MSG RGB non valido");
-  const frames = satelliteTimes(dimension?.textContent ?? "", 180, 15).frames.filter((time) => Date.parse(time) <= end);
-  if (!frames.length) throw new Error("Nessun fotogramma MSG RGB disponibile nelle ultime tre ore");
-  const cadence = frames.length > 1 ? Math.round((Date.parse(frames.at(-1)!) - Date.parse(frames.at(-2)!)) / 60000) : 15;
-  return { product, label, layer, attribution: `© EUMETSAT · ${label}`,
-    format: "image/png", step_minutes: cadence, wms_url, bounds: satelliteDomain(xml, layer), frames,
-    latest: frames.at(-1) ?? null, daytime_only: false };
 }
 
 export async function getSatellite(product: string, signal?: AbortSignal): Promise<SatelliteFrames> {
-  if (product === "sandwich") {
-    const [infrared, visible] = await Promise.all([
-      getSatellite("ir105", signal),
-      getSatellite("vis06", signal),
-    ]);
-    const visibleTimes = new Set(visible.frames);
-    const frames = infrared.frames.filter((time) => visibleTimes.has(time));
-    if (!frames.length) throw new Error("Nessun orario comune per VIS 0,6 µm e IR 10,5 µm");
-    const bounds: [number, number][] = [
-      [Math.max(infrared.bounds[0][0], visible.bounds[0][0]), Math.max(infrared.bounds[0][1], visible.bounds[0][1])],
-      [Math.min(infrared.bounds[1][0], visible.bounds[1][0]), Math.min(infrared.bounds[1][1], visible.bounds[1][1])],
-    ];
-    if (bounds[0][0] >= bounds[1][0] || bounds[0][1] >= bounds[1][1]) throw new Error("Estensione comune VIS/IR non valida");
-    return {
-      ...infrared,
-      product: "sandwich",
-      label: "MTG Sandwich · VIS 0,6 µm + IR 10,5 µm",
-      attribution: "© EUMETSAT · MTG FCI HRFI VIS0.6 µm + IR10.5 µm",
-      // Use the common WMS endpoint for this two-channel product. The
-      // per-layer endpoint serves IR10.5 as grayscale even when the
-      // EUMETSAT convective-temperature style is requested.
-      wms_url: "https://view.eumetsat.int/geoserver/wms",
-      format: "image/png",
-      bounds,
-      frames,
-      latest: frames.at(-1) ?? null,
-      daytime_only: false,
-      sandwich_visible: {
-        wms_url: "https://view.eumetsat.int/geoserver/wms",
-        layer: visible.layer,
-        format: visible.format,
-      },
-    };
+  const key = product === "truecolour" ? "geocolour" : product;
+  if (!["ir105", "vis06", "sandwich", "rdt", "geocolour", "cloudtype"].includes(key)) {
+    throw new Error("Prodotto satellitare non supportato");
   }
-  if (product === "eview" || product === "airmass") return getMsgRgbSatellite(product, signal);
-  if (product === "rdt") return getRdtSatellite(signal);
-  if (product === "truecolour" || product === "cloudtype") return getRgbSatellite(product, signal);
-  const def = SAT[product];
-  if (!def) throw new Error("Prodotto satellitare non supportato");
-  const [layer, label, attribution, format, step, day] = def;
-  const wms_url = `https://view.eumetsat.int/geoserver/mtg_fd/${layer.split(":").at(-1)}/ows`;
-  const xml = await getEumetCapabilities();
-  const domain = satelliteDomain(xml, layer);
-  // Read published times directly: probing 25 images delayed the first useful frame.
-  const dimension = satelliteTimeDimension(xml, layer);
-  const parts = dimension?.textContent?.trim().split("/") ?? [];
-  const end = Date.parse(dimension?.getAttribute("default") ?? parts[1] ?? "");
-  const minutes = Number(parts[2]?.match(/^PT(\d+)M$/)?.[1]) || step;
-  if (!Number.isFinite(end)) throw new Error("Catalogo temporale satellitare non valido");
-  // Keep every timestamp enumerated by the source catalogue in the rolling 3-hour window.
-  const frames = satelliteTimes(dimension?.textContent ?? "", 180, minutes).frames.filter((time) => Date.parse(time) <= end);
-  if (!frames.length) throw new Error("Nessun fotogramma satellitare disponibile nelle ultime tre ore");
-  const cadence = frames.length > 1 ? Math.round((Date.parse(frames.at(-1)!) - Date.parse(frames.at(-2)!)) / 60000) : minutes;
-  return { product, label, layer, attribution, format, step_minutes: cadence, wms_url, bounds: domain, frames, latest: frames.at(-1) ?? null, daytime_only: day };
+  const catalog = (await getSatelliteManifest(signal)).find((item) => item.product === key);
+  if (!catalog?.frames.length) throw new Error("Nessun fotogramma archiviato disponibile nelle ultime tre ore");
+  return catalog;
 }
