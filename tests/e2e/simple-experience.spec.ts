@@ -129,7 +129,7 @@ test.describe("modalità semplice pubblicata", () => {
     await page.getByTestId("layer-toggle-sat-vis06").click();
     await expect(page.getByTestId("simple-bottom-sheet")).toBeHidden();
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem("smm2:active-layer") ?? "null"))).toBe("sat-vis06");
-    await expect(page.getByTestId("timeline-title")).not.toContainText("AROME HD");
+    expect((await page.getByTestId("timeline-title").allTextContents()).join(" ")).not.toContain("AROME HD");
 
     // The chosen AROME parameter remains saved, while its old layer is inactive.
     await page.getByTestId("simple-nav-products").click();
