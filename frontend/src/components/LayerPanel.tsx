@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { Radar, CloudSun, ShieldAlert, Wind, Satellite, Zap, MapIcon, Landmark, Grid2x2, Navigation, Waves, Camera } from "lucide-react";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { AromeResponse } from "@/lib/types";
 import { AROME_NOTES, AROME_PRECIP_KEY } from "@/lib/meteo";
 import type { LightningStatus } from "@/lib/lightning";
@@ -103,31 +102,19 @@ const LSTATUS: Record<LightningStatus, string> = { off: "Blitzortung / Lightning
 
 export default function LayerPanel(p: Props) {
   const show = (category: NonNullable<Props["category"]>) => !p.category || p.category === category;
-  const groups = new Map<string, AromeResponse["parameters"]>();
-  (p.arome?.parameters ?? []).forEach((x) => groups.set(x.group, [...(groups.get(x.group) ?? []), x]));
-  const [activeAromeGroup, setActiveAromeGroup] = useState("Precipitazioni");
-  const selectedAromeParameter = p.arome?.parameters.find((x) => x.key === p.aromeParam);
-  useEffect(() => {
-    setActiveAromeGroup(p.aromeParam === AROME_PRECIP_KEY ? "Precipitazioni" : selectedAromeParameter?.group ?? "Precipitazioni");
-  }, [p.aromeParam, selectedAromeParameter?.group]);
-  const aromeCategories = [
-    ["Precipitazioni", "Pioggia"], ["Temperature", "Termica"], ["Vento", "Vento"],
-    ["Atmosfera", "Atmosfera"], ["Instabilità", "Convezione"], ["Nuvolosità", "Nubi"],
-  ] as const;
   const shortLabels: Record<string, string> = {
-    t2m: "Temperatura a 2 m", tmaxrun: "T massima a 2 m", tminrun: "T minima a 2 m",
+    t2m: "Temperatura a 2 m", tmaxrun: "Temperatura massima", tminrun: "Temperatura minima",
     windchill: "Wind chill", humidex: "Humidex", td2m: "Punto di rugiada", rh2m: "Umidità relativa",
-    wind10: "Vento a 10 m", winddir10: "Direzione del vento", gust10: "Raffiche a 10 m", gustmaxrun: "Raffica massima",
-    cape: "CAPE", pressure_sfc: "Pressione al suolo", cloud_low: "Nubi basse", cloud_mid: "Nubi medie",
-    cloud_high: "Nubi alte", sim_refl: "Riflettività simulata", rain_acc: "Precipitazione cumulata",
-    rain_liquid_acc: "Pioggia cumulata", rain_1h: "Pioggia oraria", snow_1h: "Neve oraria",
-    graupel_1h: "Graupel orario", snow_acc: "Neve cumulata", graupel_acc: "Graupel cumulato",
-    frozen_acc: "Neve + graupel", precip_phase: "Fase della precipitazione", sim_ir: "Infrarosso simulato",
+    wind10: "Vento a 10 m", gust10: "Raffiche a 10 m", gustmaxrun: "Raffica massima a 10 m",
+    cape: "CAPE", rain_acc: "Precipitazione cumulata HD", rain_1h: "Precipitazione oraria HD",
+    snow_1h: "Neve oraria HD", snow_acc: "Neve cumulata HD", frozen_acc: "Neve + graupel cumulati HD",
+    precip_phase: "Tipo di precipitazione", cloud_layers: "Nuvolosità", sim_ir: "Satellite infrarosso simulato HD",
   };
-  const labelOf = (k: string) => (k === AROME_PRECIP_KEY ? "Precipitazione oraria" : shortLabels[k] ?? p.arome?.parameters.find((x) => x.key === k)?.label ?? k);
-  const aromeOptions = activeAromeGroup === "Precipitazioni"
-    ? [{ key: AROME_PRECIP_KEY, label: "Precipitazione oraria", unit: "mm" }, ...(groups.get(activeAromeGroup) ?? []).map((x) => ({ key: x.key, label: labelOf(x.key), unit: x.unit }))]
-    : (groups.get(activeAromeGroup) ?? []).map((x) => ({ key: x.key, label: labelOf(x.key), unit: x.unit }));
+  const labelOf = (k: string) => (k === AROME_PRECIP_KEY ? "Precipitazione oraria HD" : shortLabels[k] ?? p.arome?.parameters.find((x) => x.key === k)?.label ?? k);
+  const aromeOptions = (p.arome?.parameters ?? []).map((x) => ({
+    key: x.key === "rain_1h" ? AROME_PRECIP_KEY : x.key,
+    label: labelOf(x.key), unit: x.unit,
+  }));
   const toggleAnim = (a: AnimLayer) => p.setAnim(p.anim === a ? "none" : a);
 
   // Opacity: local state while dragging, committed on release (no re-render storm on mobile)
@@ -209,26 +196,15 @@ export default function LayerPanel(p: Props) {
             </div>
           </div>
           <div className="space-y-1">
-            <div className="text-[9px] font-semibold uppercase tracking-[0.14em] text-slate-500">Parametro</div>
-            <div className="grid grid-cols-3 gap-1" role="group" aria-label="Categoria dei parametri AROME">
-              {aromeCategories.filter(([key]) => key === "Precipitazioni" || (groups.get(key)?.length ?? 0) > 0).map(([key, title]) => (
-                <button key={key} type="button" data-testid={`arome-category-${key}`} aria-pressed={activeAromeGroup === key}
-                  onClick={() => { setActiveAromeGroup(key); const first = key === "Precipitazioni" ? AROME_PRECIP_KEY : groups.get(key)?.[0]?.key; if (first) p.setAromeParam(first); }}
-                  className={cn("rounded-md border px-1 py-1.5 text-[9px] font-medium transition-colors", activeAromeGroup === key ? "border-sky-500/80 bg-sky-500/15 text-sky-200" : "border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700 hover:text-slate-200")}>{title}</button>
-              ))}
+            <div className="text-[9px] font-semibold uppercase tracking-[0.14em] text-slate-500">Parametro · {aromeOptions.length} prodotti</div>
+            <div data-testid="arome-parameter-list" role="listbox" aria-label="Parametri AROME HD" className="thin-scroll max-h-[42dvh] space-y-1 overflow-y-auto overscroll-contain pr-1">
+              {aromeOptions.map((x) => <button key={x.key} type="button" role="option" aria-selected={p.aromeParam === x.key}
+                data-testid={`arome-param-option-${x.key}`} onClick={() => { p.setAromeParam(x.key); p.onProductSelected?.(); }}
+                className={cn("flex min-h-10 w-full items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors", p.aromeParam === x.key ? "border-sky-500 bg-sky-500/15 text-sky-100" : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-600 hover:bg-slate-800/70")}>
+                <span className="min-w-0 truncate">{x.label}</span><span className="shrink-0 text-[10px] text-slate-400">{x.unit}</span>
+              </button>)}
             </div>
           </div>
-          <Select value={p.aromeParam} onValueChange={(v: string) => { p.setAromeParam(v); p.onProductSelected?.(); }}>
-            <SelectTrigger data-testid="arome-parameter-select" aria-label="Parametro AROME" className="h-9 w-full border-slate-700 bg-slate-950/80 text-xs">
-              <SelectValue>{(v) => labelOf(v as string)}</SelectValue>
-            </SelectTrigger>
-            <SelectContent className="max-h-80 border-slate-700 bg-slate-900">
-              <SelectGroup>
-                <SelectLabel>{aromeCategories.find(([key]) => key === activeAromeGroup)?.[1] ?? activeAromeGroup}</SelectLabel>
-                {aromeOptions.map((x) => <SelectItem key={x.key} value={x.key} data-testid={`arome-param-option-${x.key}`}>{x.label} · {x.unit}</SelectItem>)}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
           <div className="flex items-center justify-between gap-2 text-[9px] text-slate-500"><span>Palette Sardegna MeteoLive</span><span>Soglie fisse · unità fisiche</span></div>
           {AROME_NOTES[p.aromeParam] && <p className="text-[10px] leading-snug text-amber-200/80" data-testid="arome-param-note">{AROME_NOTES[p.aromeParam]}</p>}
           {p.arome && !p.arome.complete && <p className="text-[10px] text-amber-200">Nuova corsa in aggiornamento: {p.arome.frames.length}/{p.arome.horizon_hours} scadenze pubblicate.</p>}
