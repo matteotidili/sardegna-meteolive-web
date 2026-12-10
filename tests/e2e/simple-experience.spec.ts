@@ -2,11 +2,10 @@ import { expect, test } from "@playwright/test";
 
 const site = process.env.SIMPLE_SITE ?? "https://matteotidili.github.io/sardegna-meteolive-web/";
 
-test.describe("modalità semplice pubblicata", () => {
-  // Screenshots are captured from the published browser session; this smoke
-  // suite should test interactions without blocking on screenshot font readiness.
-  test.use({ screenshot: "off" });
+// Published UI screenshots are captured from the live browser session.
+test.use({ screenshot: "off" });
 
+test.describe("modalità semplice pubblicata", () => {
   test("ricerca una località, apre la scheda, la salva e ripristina le preferenze", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(site, { waitUntil: "domcontentloaded" });
