@@ -22,7 +22,7 @@ import { mercatorImage } from "@/lib/mercator";
 import { useLightning } from "@/lib/lightning";
 import { useLiveWind } from "@/lib/liveWind";
 import { DEFAULT_CENTER, DEFAULT_ZOOM, MEDITERRANEAN_BOUNDS, mapControls } from "@/lib/mapControls";
-import { regionalSatelliteUrl, satelliteArchiveUrl, satelliteDetailBounds, satelliteDetailProxyUrl, satelliteRegionBounds } from "@/lib/satelliteView";
+import { regionalSatelliteUrl, satelliteArchiveBoundsForView, satelliteArchiveUrl, satelliteDetailBounds, satelliteDetailProxyUrl, satelliteRegionBounds } from "@/lib/satelliteView";
 import type { Station } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { radarFrameErrorKey, radarFrameKey } from "@/lib/radarFrame";
@@ -275,7 +275,7 @@ export default function Home() {
   // Keep a broad raster coverage so zooming out never exposes the rectangular
   // edge of a Sardinia-only WMS request. The WMS request stays stable across
   // zoom and pan, avoiding abrupt switches between differently sized rasters.
-  const satRenderBounds = useMemo(() => sat ? satelliteRegionBounds(sat.bounds) : null, [sat]);
+  const satRenderBounds = useMemo(() => sat ? satelliteArchiveBoundsForView(bbox) : null, [sat, bbox]);
   const satDetailBounds = useMemo(() => sat
     ? satelliteDetailBounds(sat.bounds, bbox, view.zoom) : null,
   [sat, satProduct, bbox, view.zoom]);
