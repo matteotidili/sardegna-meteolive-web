@@ -8,7 +8,10 @@ test.use({ screenshot: "off" });
 test.describe("modalità semplice pubblicata", () => {
   test("ricerca una località, apre la scheda, la salva e ripristina le preferenze", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.addInitScript(() => localStorage.setItem("smm2:view", JSON.stringify({ center: [40.8, 8.5], zoom: 8 })));
+    await page.addInitScript(() => {
+      localStorage.setItem("smm2:experience-mode", JSON.stringify("simple"));
+      localStorage.setItem("smm2:view", JSON.stringify({ center: [40.8, 8.5], zoom: 8 }));
+    });
     await page.goto(site, { waitUntil: "domcontentloaded" });
     await expect(page.getByTestId("simple-mode")).toBeVisible({ timeout: 30_000 });
     const map = page.getByTestId("map-canvas");
@@ -19,6 +22,7 @@ test.describe("modalità semplice pubblicata", () => {
     const savedViewBeforeMenu = await page.evaluate(() => localStorage.getItem("smm2:view"));
     const leafletIdBeforeMenu = await map.evaluate((element) => (element as HTMLElement & { _leaflet_id?: number })._leaflet_id);
     await page.getByTestId("simple-nav-map").click();
+    await expect(page.getByTestId("simple-nav-map")).toHaveAttribute("aria-pressed", "true");
     const mapSheet = page.getByTestId("simple-bottom-sheet");
     await expect(mapSheet).toBeVisible();
     await expect(mapSheet).toHaveAttribute("data-panel", "map");
@@ -103,7 +107,7 @@ test.describe("modalità semplice pubblicata", () => {
     // Selecting a station parameter replaces AROME and its timeline.
     await page.getByRole("button", { name: "← Tutti i prodotti" }).click();
     await page.getByTestId("simple-product-stations").click();
-    await page.getByTestId("simple-param-t2m").click();
+    await page.getByTestId("simple-param-temp").click();
     await expect(page.getByTestId("simple-bottom-sheet")).toBeHidden();
     await expect(timeline).toBeHidden();
 
