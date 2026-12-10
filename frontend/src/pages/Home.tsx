@@ -699,12 +699,12 @@ export default function Home() {
   const aromeMeta = arome?.parameters.find((p) => p.key === aromeParam);
   const aromePointStops = aromeParam === AROME_PRECIP_KEY ? arome?.hourly_precip_stops : aromeMeta?.stops;
   const aromePointRequest = useMemo(() => {
-    if (!aromePoint || anim !== "arome" || !aromeUrl || readyKey !== `overlay:${aromeUrl}` || !arome || !aromePointStops?.length) return null;
+    if (!aromePoint || anim !== "arome" || !aromeUrl || readyKey !== `overlay:${aromeUrl}` || !arome || (aromeParam !== "cloud_layers" && !aromePointStops?.length)) return null;
     return {
       ...aromePoint, url: aromeUrl, bounds: arome.bounds, key: aromeParam,
       label: aromeParam === AROME_PRECIP_KEY ? "Precipitazione oraria" : aromeMeta?.label ?? aromeParam,
       unit: aromeParam === AROME_PRECIP_KEY ? "mm" : aromeMeta?.unit ?? "",
-      stops: aromePointStops,
+      stops: aromePointStops ?? [],
       leadHours: aromeFrames[lIdx]?.lead_hours ?? 0,
       maskUrl: aromeParam === AROME_PRECIP_KEY
         ? arome.product_url_template.replace("{parameter}", "t2m").replace("{lead}", String(aromeFrames[lIdx]?.lead_hours ?? 0).padStart(2, "0"))
@@ -851,6 +851,7 @@ export default function Home() {
     </Suspense>
   );
   const openMobileCategory = (category: Exclude<MobileSheet, "none">) => {
+    if (category === "models") setAnim("arome");
     setSheet((current) => current === category ? "none" : category);
     setSheetSnap("middle");
   };
