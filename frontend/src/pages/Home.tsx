@@ -1130,6 +1130,9 @@ export default function Home() {
           if (name === "reduceMotion") setSimpleReducedMotion(Boolean(value));
         }}
         preferences={simplePreferences}
+        basemap={basemap}
+        basemapOptions={Object.entries(BASEMAP_LABEL).map(([id, label]) => ({ id: id as Basemap, label }))}
+        onBasemapChange={setBasemap}
         onResetMap={() => mapControls.fitSardinia()}
       >
         <div className="pointer-events-none fixed inset-x-2 bottom-[calc(4.2rem+env(safe-area-inset-bottom))] z-20 mx-auto flex max-h-[43dvh] max-w-2xl flex-col gap-2 md:bottom-6 md:right-6 md:left-auto md:max-h-[48dvh] md:w-[min(34rem,calc(100vw-3rem))]">
