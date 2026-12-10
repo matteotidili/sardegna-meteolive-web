@@ -8,12 +8,34 @@ test.use({ screenshot: "off" });
 test.describe("modalità semplice pubblicata", () => {
   test("ricerca una località, apre la scheda, la salva e ripristina le preferenze", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(() => localStorage.setItem("smm2:view", JSON.stringify({ center: [40.8, 8.5], zoom: 8 })));
     await page.goto(site, { waitUntil: "domcontentloaded" });
     await expect(page.getByTestId("simple-mode")).toBeVisible({ timeout: 30_000 });
     const map = page.getByTestId("map-canvas");
     await expect(map).toBeVisible({ timeout: 30_000 });
     // Leaflet adds its map class to the supplied root itself, not to a child.
     await expect(map).toHaveClass(/leaflet-container/, { timeout: 30_000 });
+
+    const savedViewBeforeMenu = await page.evaluate(() => localStorage.getItem("smm2:view"));
+    const leafletIdBeforeMenu = await map.evaluate((element) => (element as HTMLElement & { _leaflet_id?: number })._leaflet_id);
+    await page.getByTestId("simple-nav-map").click();
+    const mapSheet = page.getByTestId("simple-bottom-sheet");
+    await expect(mapSheet).toBeVisible();
+    await expect(mapSheet).toHaveAttribute("data-panel", "map");
+    for (const id of ["dark", "satellite", "light", "streets", "relief"]) {
+      await expect(page.getByTestId(`simple-basemap-${id}`)).toBeVisible();
+    }
+    await expect(page.getByTestId("simple-basemap-dark")).toHaveAttribute("aria-pressed", "true");
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => localStorage.getItem("smm2:view"))).toBe(savedViewBeforeMenu);
+    await page.getByTestId("simple-basemap-satellite").click();
+    await expect(mapSheet).toBeHidden();
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("smm2:basemap") ?? "null"))).toBe("satellite");
+    expect(await map.evaluate((element) => (element as HTMLElement & { _leaflet_id?: number })._leaflet_id)).toBe(leafletIdBeforeMenu);
+    await page.getByTestId("simple-nav-map").click();
+    await expect(page.getByTestId("simple-basemap-satellite")).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "Chiudi pannello" }).click();
+    await expect(mapSheet).toBeHidden();
 
     const searchTrigger = page.getByRole("button", { name: "Cerca il tuo paese o una località" });
     const searchBox = await searchTrigger.boundingBox();
