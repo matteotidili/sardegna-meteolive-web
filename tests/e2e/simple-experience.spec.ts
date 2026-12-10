@@ -29,10 +29,13 @@ test.describe("modalità semplice pubblicata", () => {
     await comune.click({ force: true });
 
     await expect(page.getByTestId("simple-weather-card")).toBeVisible();
+    await expect(page.getByTestId("simple-bottom-sheet")).toBeHidden();
     await expect(page.getByTestId("simple-place-name")).toContainText("Bitti");
     await page.getByTestId("simple-save-favorite").click();
     await page.getByTestId("simple-nav-favorites").click();
     await expect(page.locator('[data-testid^="simple-favorite-municipality:"]')).toContainText("Bitti");
+    await page.getByRole("button", { name: "Chiudi pannello" }).click();
+    await expect(page.getByTestId("simple-bottom-sheet")).toBeHidden();
 
     await page.getByTestId("simple-accessibility-open").click();
     await page.getByTestId("simple-text-size").selectOption("xlarge");
