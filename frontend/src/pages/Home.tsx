@@ -308,11 +308,11 @@ export default function Home() {
     const station = candidate?.item;
     return [place.id, station ? {
       current: station.temp == null ? "n.d." : `${station.temp.toLocaleString("it-IT", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}°C`,
-      min: station.is_today && station.tmin != null ? `${station.tmin.toLocaleString("it-IT", { maximumFractionDigits: 1 })}°C` : "n.d.",
-      max: station.is_today && station.tmax != null ? `${station.tmax.toLocaleString("it-IT", { maximumFractionDigits: 1 })}°C` : "n.d.",
+      min: station.is_today && station.tmin != null ? `${station.tmin.toLocaleString("it-IT", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}°C${station.tmin_provisional ? station.extrema_source?.includes("network_sampled_10min") ? " · camp." : " · prov." : ""}` : "n.d.",
+      max: station.is_today && station.tmax != null ? `${station.tmax.toLocaleString("it-IT", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}°C${station.tmax_provisional ? station.extrema_source?.includes("network_sampled_10min") ? " · camp." : " · prov." : ""}` : "n.d.",
       time: station.last ? `Osservazione delle ${fmtTime(station.last)}` : "Orario dell’osservazione non disponibile",
-      source: place.kind === "centralina" || candidate!.distance < 1 ? `Osservazione da ${station.name}`
-        : `Da ${station.name} · ${candidate!.distance.toLocaleString("it-IT", { maximumFractionDigits: 1 })} km`,
+      source: `${place.kind === "centralina" || candidate!.distance < 1 ? `Osservazione da ${station.name}`
+        : `Da ${station.name} · ${candidate!.distance.toLocaleString("it-IT", { maximumFractionDigits: 1 })} km`}${station.extrema_source?.includes("network_sampled_10min") ? " · estremi campionati" : ""}`,
     } : null] as const;
   })), [simpleFavorites, all]);
 
