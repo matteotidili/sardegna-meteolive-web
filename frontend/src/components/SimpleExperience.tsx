@@ -3,8 +3,9 @@ import { ArrowUpRight, Bookmark, CloudRain, CloudSun, LocateFixed, Map as MapIco
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import type { SearchPlace } from "@/lib/localitySearch";
+import type { Basemap } from "@/components/MapView";
 
-type Panel = "localities" | "favorites" | "products" | "accessibility" | null;
+type Panel = "map" | "localities" | "favorites" | "products" | "accessibility" | null;
 
 interface ChromeProps {
   results: SearchPlace[];
@@ -17,6 +18,9 @@ interface ChromeProps {
   onNearMe: () => void;
   onToggleFavorite: (place: SearchPlace) => void;
   onAdvanced: () => void;
+  basemap: Basemap;
+  basemapOptions: Array<{ id: Basemap; label: string }>;
+  onBasemapChange: (basemap: Basemap) => void;
   renderProductControls?: (category: Exclude<"stations" | "maps" | "radar" | "satellite" | "models", "stations">, onProductSelected: () => void) => ReactNode;
   renderStationParameters?: (onSelected: () => void) => ReactNode;
   onPreferences: (name: "text" | "contrast" | "markers" | "reduceMotion", value: string | boolean) => void;
@@ -39,18 +43,18 @@ export function AccessibilitySettings({ preferences, onChange }: { preferences: 
   </section>;
 }
 
-const NAV: Array<{ key: Exclude<Panel, null> | "map"; label: string; icon: typeof MapIcon }> = [
+const NAV: Array<{ key: Exclude<Panel, null>; label: string; icon: typeof MapIcon }> = [
   { key: "map", label: "Mappa", icon: MapIcon },
   { key: "localities", label: "Località", icon: Search },
   { key: "favorites", label: "Preferiti", icon: Star },
   { key: "products", label: "Prodotti", icon: CloudSun },
 ];
 
-export function SimpleExperience({ results, favorites, favoriteSummaries, primaryFavoriteId, onSetPrimary, onSearch, onPick, onNearMe, onToggleFavorite, onAdvanced, renderProductControls, renderStationParameters, onPreferences, preferences, onResetMap, children }: ChromeProps) {
+export function SimpleExperience({ results, favorites, favoriteSummaries, primaryFavoriteId, onSetPrimary, onSearch, onPick, onNearMe, onToggleFavorite, onAdvanced, basemap, basemapOptions, onBasemapChange, renderProductControls, renderStationParameters, onPreferences, preferences, onResetMap, children }: ChromeProps) {
   const [panel, setPanel] = useState<Panel>(null);
   const [query, setQuery] = useState("");
   const [productCategory, setProductCategory] = useState<"stations" | "maps" | "radar" | "satellite" | "models" | null>(null);
-  const title = panel === "localities" ? "Cerca una località" : panel === "favorites" ? "Le mie località" : panel === "products" ? productCategory ? ({stations:"Temperature e stazioni",maps:"Mappe interpolate",radar:"Pioggia e radar",satellite:"Satellite",models:"Previsioni"}[productCategory]) : "Prodotti meteo" : panel === "accessibility" ? "Accessibilità" : "";
+  const title = panel === "map" ? "Base cartografica" : panel === "localities" ? "Cerca una località" : panel === "favorites" ? "Le mie località" : panel === "products" ? productCategory ? ({stations:"Temperature e stazioni",maps:"Mappe interpolate",radar:"Pioggia e radar",satellite:"Satellite",models:"Previsioni"}[productCategory]) : "Prodotti meteo" : panel === "accessibility" ? "Accessibilità" : "";
   const togglePanel = (next: Exclude<Panel, null>) => setPanel((current) => current === next ? null : next);
   const choose = (place: SearchPlace) => { onPick(place); setPanel(null); setQuery(""); onSearch(""); };
 
@@ -75,7 +79,7 @@ export function SimpleExperience({ results, favorites, favoriteSummaries, primar
     {children}
 
     <nav aria-label="Navigazione semplice" data-testid="simple-bottom-nav" className="pointer-events-auto fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-slate-700 bg-slate-950/98 px-2 pt-1 pb-[calc(env(safe-area-inset-bottom)+.25rem)] text-white shadow-[0_-8px_24px_rgba(0,0,0,.32)]">
-      {NAV.map(({ key, label, icon: Icon }) => <button key={key} type="button" data-testid={`simple-nav-${key}`} aria-pressed={key === "map" ? panel === null : panel === key} onClick={() => key === "map" ? (setPanel(null), onResetMap()) : togglePanel(key)} className={cn("flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-slate-300 hover:bg-slate-800", panel === key && "text-sky-200")}><Icon className="size-5" /><span className="text-xs font-medium">{label}</span></button>)}
+      {NAV.map(({ key, label, icon: Icon }) => <button key={key} type="button" data-testid={`simple-nav-${key}`} aria-pressed={panel === key} onClick={() => togglePanel(key)} className={cn("flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-slate-300 hover:bg-slate-800", panel === key && "text-sky-200")}><Icon className="size-5" /><span className="text-xs font-medium">{label}</span></button>)}
     </nav>
 
     <Sheet open={panel !== null} onOpenChange={(open) => { if (!open) { setPanel(null); onSearch(""); } }}>
@@ -83,6 +87,10 @@ export function SimpleExperience({ results, favorites, favoriteSummaries, primar
         <div className="mx-auto mt-2 h-1 w-12 rounded-full bg-slate-500" />
         <SheetHeader className="flex-row items-center justify-between border-b border-slate-800 px-4 py-3"><SheetTitle className="text-lg text-white">{title}</SheetTitle><button type="button" aria-label="Chiudi pannello" onClick={() => {setPanel(null);onSearch("");}} className="grid size-11 place-items-center rounded-xl border border-slate-700"><X className="size-5" /></button></SheetHeader>
         <div className="thin-scroll min-h-0 flex-1 overflow-y-auto p-4">
+          {panel === "map" && <section aria-label="Basi cartografiche">
+            <p className="mb-3 text-sm text-slate-300">Seleziona la mappa di fondo.</p>
+            <div className="space-y-2">{basemapOptions.map(({ id, label }) => <button key={id} type="button" data-testid={`simple-basemap-${id}`} aria-pressed={basemap === id} onClick={() => { onBasemapChange(id); setPanel(null); setProductCategory(null); }} className={cn("flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border px-3 text-left text-base font-medium transition-colors", basemap === id ? "border-sky-500 bg-sky-950/60 text-white" : "border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500")}><span>{label}</span>{basemap === id && <span className="shrink-0 text-xs font-semibold text-sky-200">Selezionata</span>}</button>)}</div>
+          </section>}
           {panel === "localities" && <section aria-label="Ricerca comune o località">
             <label htmlFor="simple-locality-search" className="mb-2 block text-sm font-medium">Cerca il tuo paese o una località</label>
             <div className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 size-5 -translate-y-1/2 text-slate-400" /><input id="simple-locality-search" data-testid="simple-locality-search" autoFocus value={query} onChange={(event) => { setQuery(event.target.value); onSearch(event.target.value); }} placeholder="Es. Bitti, Nuoro, Chia…" className="min-h-14 w-full rounded-xl border border-slate-500 bg-slate-900 pl-11 pr-3 text-lg text-white placeholder:text-slate-400 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-500" /></div>
