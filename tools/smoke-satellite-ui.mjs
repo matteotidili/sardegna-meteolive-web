@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Live satellite smoke test for GitHub Pages, with fresh desktop/mobile contexts.
- * Measures the initial WMS frame, a nearby frame switch, and one animation step.
+ * Measures the initial Worker raster, a nearby frame switch, and one animation step.
  */
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
@@ -135,6 +135,7 @@ async function scenario(name, viewport, mobile) {
   await play.click();
 
   assert.deepEqual(errors, [], name + ": errori JavaScript");
+  assert.equal(maps.length, 0, name + ": nessun GetMap diretto dal browser verso EUMETSAT durante l’animazione");
   console.log("SATELLITE LIVE " + name, JSON.stringify({
     cold_open_ms: coldOpenMs,
     neighbor_load_ms: neighborLoadMs,
