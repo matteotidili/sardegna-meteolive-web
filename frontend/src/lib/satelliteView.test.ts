@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MEDITERRANEAN_BOUNDS, mercBbox } from "./mapControls";
-import { regionalSatelliteUrl, satelliteArchiveUrl, satelliteDetailBounds, satelliteRegionBounds, satelliteViewportBounds, satelliteMinZoom } from "./satelliteView";
+import { regionalSatelliteUrl, satelliteArchiveUrl, satelliteDetailBounds, satelliteDetailProxyUrl,
+  satelliteRegionBounds, satelliteViewportBounds, satelliteMinZoom } from "./satelliteView";
 
 describe("Mediterranean satellite archive", () => {
   it("keeps wide and portrait viewports within coverage at the minimum zoom", () => {
@@ -69,6 +70,21 @@ describe("Mediterranean satellite archive", () => {
       expect(satelliteArchiveUrl(layer, "", bounds, time, direct, "image/png")).toBeNull();
     }
     expect(satelliteArchiveUrl("mtg_fd:ir105_hrfi", "", [[37, 6], [43, 12]], "2026-12-05T16:20:00Z", direct)).toBeNull();
+  });
+
+  it("routes non-archived viewport crops through the bounded Worker detail proxy", () => {
+    const bounds: [number, number][] = [[39, 8], [41, 10]];
+    const url = new URL(satelliteDetailProxyUrl("mtg_fd:rgb_geocolour", "", bounds,
+      "2026-12-10T08:00:00Z", "image/png")!);
+    expect(url.hostname).toBe("sardegna-meteolive-arome.matteotidili.workers.dev");
+    expect(url.pathname).toBe("/satellite-detail/geocolour/20261210T0800Z.png");
+    expect(url.searchParams.get("bbox")).toBe(mercBbox(bounds));
+    expect(url.searchParams.get("width")).toBe("2048");
+    expect(Number(url.searchParams.get("height"))).toBeGreaterThan(0);
+    expect(satelliteDetailProxyUrl("mtg_fd:rgb_cloudphase", "", bounds,
+      "2026-12-10T08:00:00Z", "image/png")).toBeNull();
+    expect(satelliteDetailProxyUrl("mtg_fd:rgb_geocolour", "", [[25, -10], [50, 40]],
+      "2026-12-10T08:00:00Z", "image/png")).toBeNull();
   });
 
   it("keeps maximum WMS dimensions across desktop and mobile", () => {
