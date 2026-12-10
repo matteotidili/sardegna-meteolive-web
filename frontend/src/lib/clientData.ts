@@ -500,7 +500,7 @@ export async function getAromePointValue(
 }
 
 export async function getAromeCloudLayerPointValues(lat: number, lon: number, bounds: [number, number][], leadHours: number) {
-  const defs = [["cloud_low", "Nuvolosità bassa"], ["cloud_mid", "Nuvolosità media"], ["cloud_high", "Nuvolosità alta"], ["cloud_total", "Nuvolosità totale"]] as const;
+  const defs = [["cloud_low", "Nuvolosità bassa"], ["cloud_mid", "Nuvolosità media"], ["cloud_high", "Nuvolosità alta"]] as const;
   return Promise.all(defs.map(([key, label]) => getAromePointValue(lat, lon, "", bounds, key, label, "%", [], undefined, leadHours)));
 }
 
