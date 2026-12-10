@@ -12,6 +12,8 @@ import { SAT_OPTIONS, type AnimLayer } from "@/lib/satelliteProducts";
 export { SAT_OPTIONS, type AnimLayer };
 
 interface Props {
+  category?: "maps" | "radar" | "satellite" | "models" | "more";
+  onProductSelected?: () => void;
   thermalEnabled: boolean; setThermalEnabled: (value: boolean) => void;
   thermalVariable: ThermalVariable; setThermalVariable: (value: ThermalVariable) => void;
   thermalDisplay: "stations" | "field" | "both"; setThermalDisplay: (value: "stations" | "field" | "both") => void;
@@ -22,6 +24,7 @@ interface Props {
   thermalInfo: string;
   satellites: string[];
   toggleSatellite: (key: string) => void;
+  selectSatellite?: (key: string) => void;
   satelliteOpacity: Record<string, number>;
   setSatelliteOpacity: (key: string, opacity: number) => void;
   anim: AnimLayer;
@@ -99,6 +102,7 @@ const SECTION = "pt-1 text-[10px] uppercase tracking-[0.18em] text-slate-500";
 const LSTATUS: Record<LightningStatus, string> = { off: "Blitzortung / LightningMaps · ultimi 60 min", connecting: "Connessione al feed…", live: "LIVE", error: "Feed interrotto · nuovo tentativo…" };
 
 export default function LayerPanel(p: Props) {
+  const show = (category: NonNullable<Props["category"]>) => !p.category || p.category === category;
   const groups = new Map<string, AromeResponse["parameters"]>();
   (p.arome?.parameters ?? []).forEach((x) => groups.set(x.group, [...(groups.get(x.group) ?? []), x]));
   const [activeAromeGroup, setActiveAromeGroup] = useState("Precipitazioni");
@@ -133,13 +137,14 @@ export default function LayerPanel(p: Props) {
 
   return (
     <div className="space-y-3" data-testid="layer-panel">
+      {show("maps") && <>
       <div className={SECTION}>Analisi osservativa</div>
-      <Toggle testid="layer-toggle-thermal-analysis" on={p.thermalEnabled} onClick={() => p.setThermalEnabled(!p.thermalEnabled)}
+      <Toggle testid="layer-toggle-thermal-analysis" on={p.thermalEnabled} onClick={() => { p.setThermalEnabled(!p.thermalEnabled); p.onProductSelected?.(); }}
         icon={<Grid2x2 className="size-4" />} title="Mappe interpolate" sub="Temperatura osservata · griglia UTM 1 km" />
       {p.thermalEnabled && <div className="space-y-2 rounded-xl border border-sky-900/70 bg-slate-950/70 p-2.5" data-testid="thermal-controls">
         <div className="grid grid-cols-3 gap-1" role="group" aria-label="Variabile termica">
           {([["temp","Attuale"],["tmin","Minima"],["tmax","Massima"]] as const).map(([key,label])=><button key={key} type="button" aria-pressed={p.thermalVariable===key}
-            onClick={()=>p.setThermalVariable(key)} className={cn("rounded-md border px-1 py-1.5 text-[10px]",p.thermalVariable===key?"border-cyan-500 bg-cyan-950 text-cyan-100":"border-slate-700 bg-slate-900 text-slate-300")}>{label}</button>)}
+            onClick={()=>{p.setThermalVariable(key);p.onProductSelected?.();}} className={cn("min-h-11 rounded-md border px-1 py-1.5 text-[10px]",p.thermalVariable===key?"border-cyan-500 bg-cyan-950 text-cyan-100":"border-slate-700 bg-slate-900 text-slate-300")}>{label}</button>)}
         </div>
         <label className="block text-[10px] text-slate-400">Visualizzazione
           <select aria-label="Visualizzazione mappa interpolata" value={p.thermalDisplay} onChange={e=>p.setThermalDisplay(e.target.value as Props["thermalDisplay"])} className="mt-1 h-8 w-full rounded-md border border-slate-700 bg-slate-900 px-2 text-xs text-slate-100">
@@ -156,36 +161,43 @@ export default function LayerPanel(p: Props) {
         </>}
         <p className="text-[10px] leading-snug text-slate-400" data-testid="thermal-info">{p.thermalInfo}</p>
       </div>}
+      </>}
+      {show("radar") && <>
       <div className={SECTION}>Osservazioni radar</div>
-      <Toggle testid="layer-toggle-radar-vmi" on={p.anim === "radar-VMI"} onClick={() => toggleAnim("radar-VMI")}
+      <Toggle testid="layer-toggle-radar-vmi" on={p.anim === "radar-VMI"} onClick={() => { toggleAnim("radar-VMI"); p.setAccumulation(null); p.onProductSelected?.(); }}
         icon={<Radar className="size-4" />} title="Radar DPC · VMI" sub="Massima riflettività verticale (dBZ)" />
-      <Toggle testid="layer-toggle-radar-opera" on={p.anim === "radar-OPERA"} onClick={() => toggleAnim("radar-OPERA")}
+      <Toggle testid="layer-toggle-radar-opera" on={p.anim === "radar-OPERA"} onClick={() => { toggleAnim("radar-OPERA"); p.setAccumulation(null); p.onProductSelected?.(); }}
         icon={<Radar className="size-4" />} title="Radar Europa · OPERA" sub="EUMETNET NIMBUS rain rate (mm/h) · passo 15 min" />
       <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-2.5" data-testid="dpc-accumulation-control">
         <div className="mb-1.5 flex items-center justify-between gap-2"><span className="text-[13px] font-medium text-slate-200">Cumulate Radar-DPC</span><span className="text-[10px] text-slate-500">mm</span></div>
         <div className="grid grid-cols-5 gap-1">
           {[['SRT1','1 h'],['CUM3','3 h'],['CUM6','6 h'],['CUM12','12 h'],['CUM24','24 h']].map(([code, label]) => (
             <button key={code} type="button" data-testid={`dpc-accumulation-${code.toLowerCase()}`} aria-pressed={p.accumulation === code}
-              onClick={() => { const next = p.accumulation === code ? null : code; p.setAccumulation(next); if (next) p.setAnim("none"); }}
-              className={cn("rounded-md border px-1 py-1.5 text-[10px] font-semibold transition-colors", p.accumulation === code ? "border-sky-500 bg-sky-600 text-white" : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500")}>{label}</button>
+              onClick={() => { const next = p.accumulation === code ? null : code; p.setAccumulation(next); if (next) p.setAnim("none"); p.onProductSelected?.(); }}
+              className={cn("min-h-11 rounded-md border px-1 py-1.5 text-[10px] font-semibold transition-colors", p.accumulation === code ? "border-sky-500 bg-sky-600 text-white" : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500")}>{label}</button>
           ))}
         </div>
         <p className="mt-1.5 text-[10px] leading-snug text-slate-400">{p.accumulationStatus || "Seleziona la fascia di accumulo osservata."}</p>
       </div>
+      </>}
 
+      {show("satellite") && <>
       <div className={SECTION}>Satelliti EUMETSAT</div>
+      <button type="button" data-testid="satellite-layer-off" onClick={() => { p.setAnim("none"); p.onProductSelected?.(); }} className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950/60 px-3 text-left text-xs text-slate-300">Disattiva layer satellitare</button>
       <div className="grid grid-cols-1 gap-1.5">
         {SAT_OPTIONS.map((s) => (
           <div key={s.key}>
-          <Toggle testid={`layer-toggle-sat-${s.key}`} on={p.anim.startsWith("sat-") && p.satellites.includes(s.key)} onClick={() => p.toggleSatellite(s.key)}
+          <Toggle testid={`layer-toggle-sat-${s.key}`} on={p.anim === `sat-${s.key}`} onClick={() => { if (p.category === "satellite" && p.selectSatellite) p.selectSatellite(s.key); else p.toggleSatellite(s.key); p.onProductSelected?.(); }}
             icon={<Satellite className="size-4" />} title={s.title} sub={s.sub} />
           {p.anim.startsWith("sat-") && p.satellites.includes(s.key) && <label className="flex items-center gap-2 px-2 py-1 text-[10px] text-slate-300">Opacità {Math.round((p.satelliteOpacity[s.key] ?? 1)*100)}%<input aria-label={`Opacità ${s.title}`} type="range" min="0" max="1" step="0.05" value={p.satelliteOpacity[s.key] ?? 1} onChange={(e) => p.setSatelliteOpacity(s.key, Number(e.target.value))} /></label>}
           </div>
         ))}
       </div>
+      </>}
 
+      {show("models") && <>
       <div className={SECTION}>Modello numerico</div>
-      <Toggle testid="layer-toggle-arome" on={p.anim === "arome"} onClick={() => toggleAnim("arome")}
+      <Toggle testid="layer-toggle-arome" on={p.anim === "arome"} onClick={() => { toggleAnim("arome"); p.onProductSelected?.(); }}
         icon={<CloudSun className="size-4" />} title="AROME-France HD"
         sub="Météo-France · griglia 0,01°" />
       {p.anim === "arome" && (
@@ -206,7 +218,7 @@ export default function LayerPanel(p: Props) {
               ))}
             </div>
           </div>
-          <Select value={p.aromeParam} onValueChange={(v: string) => p.setAromeParam(v)}>
+          <Select value={p.aromeParam} onValueChange={(v: string) => { p.setAromeParam(v); p.onProductSelected?.(); }}>
             <SelectTrigger data-testid="arome-parameter-select" aria-label="Parametro AROME" className="h-9 w-full border-slate-700 bg-slate-950/80 text-xs">
               <SelectValue>{(v) => labelOf(v as string)}</SelectValue>
             </SelectTrigger>
@@ -239,7 +251,7 @@ export default function LayerPanel(p: Props) {
         icon={<Waves className="size-4" />} title="WW3 MEDITA · SHYFEM" sub="Onde e livello del mare · Mediterraneo" />
       {p.anim === "marine" && p.marineControls}
 
-      {p.anim !== "none" && (
+      {(p.anim !== "none" || p.accumulation) && (
         <label className="block pt-1">
           <span className="flex justify-between text-[11px] text-slate-400">{p.anim.startsWith("radar-") ? "Opacità radar · 2D e 3D" : "Opacità layer"} <span className="font-num">{Math.round(op * 100)}%</span></span>
           <input data-testid="layer-opacity-slider" aria-label={p.anim.startsWith("radar-") ? "Opacità radar 2D e 3D" : "Opacità layer"} type="range" min={0} max={1} step={0.05} value={op}
@@ -264,7 +276,9 @@ export default function LayerPanel(p: Props) {
           icon={<Navigation className="size-4" />} title="Frecce vento stazioni"
           sub={`Misurato · ${p.arrowCount} stazioni con direzione · tocca per confronto`} />
       )}
+      </>}
 
+      {show("more") && <>
       <div className={SECTION}>Webcam</div>
       <Toggle testid="layer-toggle-webcams" on={p.webcams} onClick={() => p.setWebcams(!p.webcams)}
         icon={<Camera className="size-4" />} title="Webcam"
@@ -307,6 +321,7 @@ export default function LayerPanel(p: Props) {
       )}
       <Toggle testid="layer-toggle-alerts" on={p.alerts} onClick={() => p.setAlerts(!p.alerts)} icon={<ShieldAlert className="size-4" />}
         title="Aree allerta MeteoAlarm" sub="Poligoni avvisi ufficiali Sardegna" />
+      </>}
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { createSatellitePrefetchScheduler, satelliteCache, satellitePrefetchBudg
 import { preloadOverlayImage } from "@/lib/overlayImage";
 import { prefetchDpcFrame } from "@/lib/dpcRadar";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { List, RefreshCw, Map as MapIcon, Plus, Minus, LocateFixed, Box, MonitorPlay, PanelLeftOpen, PanelLeftClose, Grid2x2, Radar, Satellite, CloudSun, MoreHorizontal } from "lucide-react";
+import { List, RefreshCw, Map as MapIcon, Plus, Minus, LocateFixed, Box, MonitorPlay, PanelLeftOpen, PanelLeftClose, Grid2x2, Radar, Satellite, CloudSun, MoreHorizontal, X } from "lucide-react";
 import OpsClock from "@/components/OpsClock";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -55,6 +55,7 @@ export default function Home() {
   const isDesktop = useIsDesktop();
   const [basemap, setBasemap] = usePersistentState<Basemap>("basemap", "dark");
   const [paramKey, setParamKey] = usePersistentState<ParamKey>("parameter", "temp");
+  const [stationsVisible, setStationsVisible] = usePersistentState<boolean>("stationsVisible", true);
   const [thermalEnabled, setThermalEnabled] = usePersistentState("thermalEnabled", false);
   const [thermalVariable, setThermalVariableState] = usePersistentState<ThermalVariable>("thermalVariable", "temp");
   const [thermalDisplay, setThermalDisplay] = usePersistentState<"stations"|"field"|"both">("thermalDisplay", "both");
@@ -142,7 +143,8 @@ export default function Home() {
   const [readyFrame, setReadyFrame] = useState<{ renderer: object; key: string } | null>(null);
   const readyKey = readyFrame?.renderer === renderer ? readyFrame.key : "";
 
-  const [sheet, setSheet] = useState<"none" | "stations" | "layers">("none");
+  type MobileSheet = "none" | "stations" | "maps" | "radar" | "satellite" | "models" | "more";
+  const [sheet, setSheet] = useState<MobileSheet>("none");
 
   const param = PARAM_BY_KEY[paramKey] ?? PARAMS[0];
   const stationsQ = useStations();
@@ -693,13 +695,14 @@ export default function Home() {
     </div>
   ) : null;
 
-  const layerPanel = (
+  type MobileCategory = Exclude<MobileSheet, "none" | "stations">;
+  const layerPanel = (category?: MobileCategory, onProductSelected?: () => void) => (
     <Suspense fallback={<div className="p-3 text-xs text-slate-400" role="status">Caricamento dei controlli…</div>}>
-    <LayerPanel thermalEnabled={thermalEnabled} setThermalEnabled={(value)=>{setThermalEnabled(value);if(value)setMode3d(false);if(!value)setThermalPoint(null);}}
+    <LayerPanel category={category} onProductSelected={onProductSelected} thermalEnabled={thermalEnabled} setThermalEnabled={(value)=>{setThermalEnabled(value);if(value)setMode3d(false);if(!value)setThermalPoint(null);}}
       thermalVariable={thermalVariable} setThermalVariable={setThermalVariable} thermalDisplay={thermalDisplay} setThermalDisplay={setThermalDisplay}
       thermalOpacity={thermalOpacity} setThermalOpacity={setThermalOpacity} thermalContours={thermalContoursOn} setThermalContours={setThermalContoursOn}
       thermalInterval={thermalInterval} setThermalInterval={setThermalInterval} thermalConfidence={thermalConfidenceOn} setThermalConfidence={setThermalConfidenceOn} thermalInfo={thermalInfo}
-      satellites={activeSatellites} toggleSatellite={toggleSatellite} satelliteOpacity={satelliteOpacity} setSatelliteOpacity={(key, value) => setSatelliteOpacity({ ...satelliteOpacity, [key]: value })} anim={anim} accumulation={accumulationProduct} setAccumulation={setAccumulation}
+      satellites={activeSatellites} toggleSatellite={toggleSatellite} selectSatellite={(key) => { setSatellites([key]); setAnim(`sat-${key}` as AnimLayer); setPlaying(false); }} satelliteOpacity={satelliteOpacity} setSatelliteOpacity={(key, value) => setSatelliteOpacity({ ...satelliteOpacity, [key]: value })} anim={anim} accumulation={accumulationProduct} setAccumulation={setAccumulation}
       accumulationStatus={accumulationProduct ? accumulationQ.isFetching && !accumulationQ.data ? "Ricerca dell'ultimo prodotto DPC…" : accumulationQ.isError && !accumulationQ.data ? "Prodotto DPC temporaneamente non disponibile." : accumulationQ.data ? `Aggiornato: ${fmtDayTime(accumulationQ.data)} · Protezione Civile` : "" : ""}
       setAnim={(next) => {
       setAnim(next);
@@ -738,7 +741,7 @@ export default function Home() {
   );
   const stationList = (
     <Suspense fallback={<div className="p-3 text-xs text-slate-400" role="status">Caricamento delle stazioni…</div>}>
-    <StationList cedocStatus={stationsQ.data?.networks.find((n) => n.key === "cedoc")} stations={visible} param={param} selectedId={selectedId} onPick={pick} networks={networks}
+    <StationList cedocStatus={stationsQ.data?.networks.find((n) => n.key === "cedoc")} stations={visible} param={param} selectedId={selectedId} onPick={(station) => { pick(station); if (!isDesktop) setSheet("none"); }} networks={networks}
       onToggleNetwork={(k) => setNetworks((n) => ({ ...n, [k]: n[k] === false }))}
       onSetAllNetworks={(enabled) => {
         setNetworks((current) => {
@@ -751,13 +754,17 @@ export default function Home() {
       counts={counts} loading={stationsQ.isLoading} />
     </Suspense>
   );
+  const openMobileCategory = (category: Exclude<MobileSheet, "none">) => {
+    setSheet((current) => current === category ? "none" : category);
+    setSheetSnap("middle");
+  };
   const mobileActions = [
-    { key: "stations", label: "Stazioni", icon: List, active: sheet === "stations", run: () => { setSheetSnap("middle"); setSheet("stations"); } },
-    { key: "thermal", label: "Mappe", icon: Grid2x2, active: thermalEnabled, run: () => { setThermalEnabled((enabled) => !enabled); if (!thermalEnabled) setMode3d(false); if (thermalEnabled) setThermalPoint(null); } },
-    { key: "radar", label: "Radar", icon: Radar, active: !!radarProduct, run: () => { setAnim(anim === "radar-VMI" ? "none" : "radar-VMI"); setAccumulation(null); setPlaying(false); } },
-    { key: "satellite", label: "Satellite", icon: Satellite, active: !!satProduct, run: () => { if (satProduct) setSheet("layers"); else toggleSatellite("vis06"); } },
-    { key: "model", label: "Modelli", icon: CloudSun, active: anim === "arome", run: () => { setAnim(anim === "arome" ? "none" : "arome"); setPlaying(false); } },
-    { key: "more", label: "Altro", icon: MoreHorizontal, active: sheet === "layers", run: () => { setSheetSnap("middle"); setSheet("layers"); } },
+    { key: "stations", label: "Stazioni", icon: List, active: sheet === "stations", run: () => openMobileCategory("stations") },
+    { key: "thermal", label: "Mappe", icon: Grid2x2, active: sheet === "maps", run: () => openMobileCategory("maps") },
+    { key: "radar", label: "Radar", icon: Radar, active: sheet === "radar", run: () => openMobileCategory("radar") },
+    { key: "satellite", label: "Satellite", icon: Satellite, active: sheet === "satellite", run: () => openMobileCategory("satellite") },
+    { key: "model", label: "Modelli", icon: CloudSun, active: sheet === "models", run: () => openMobileCategory("models") },
+    { key: "more", label: "Altro", icon: MoreHorizontal, active: sheet === "more", run: () => openMobileCategory("more") },
   ];
   const mapProps = {
     satelliteBounds: satProduct ? satDomainBounds ?? shownSat?.overlay.bounds ?? MEDITERRANEAN_BOUNDS : null,
@@ -773,7 +780,7 @@ export default function Home() {
     alerts: alertsOn && !alertsQ.isError ? alertsQ.data?.warnings ?? null : null,
     strokes: lightningOn ? lightning.strokes : null, initialView: view, onViewChange: setView, onBounds: setBbox, flyTo, boundaries: boundariesOn,
     subregions: subregionsOn, municipalities: municipalOn, territoryGroups: territoriesOn ? territoryGroups : EMPTY_TERRITORY_GROUPS, marineVectors: visibleMarineVectors,
-    thermal:thermalLayer, thermalOpacity, showStations:!thermalEnabled||thermalDisplay!=="field", onThermalPoint:setThermalPoint,
+    thermal:thermalLayer, thermalOpacity, showStations:stationsVisible && (!thermalEnabled||thermalDisplay!=="field"), onThermalPoint:setThermalPoint,
   };
   const legends = (
     <>
@@ -884,7 +891,7 @@ export default function Home() {
             </button>
           )}
           {(!wallOn || wallLayers) && <aside className={cn("thin-scroll fixed bottom-4 left-4 z-20 w-72", "overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900/92 p-3 shadow-2xl shadow-black/60 backdrop-blur-xl", wallOn ? "top-[170px]" : "top-[124px]")} data-testid="desktop-layer-panel" style={{ maxHeight: wallOn ? "calc(100vh - 186px - 90px)" : "calc(100vh - 140px - 90px)" }}>
-            {layerPanel}
+            {layerPanel()}
           </aside>}
           <aside className="fixed bottom-4 right-4 top-[124px] z-20 flex w-[340px] flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/92 shadow-2xl shadow-black/60 backdrop-blur-xl" data-testid="desktop-station-panel">
             {selected && <Suspense fallback={null}><StationCard station={selected} param={param} onClose={() => setSelectedId(null)} className="m-2 mb-0 shrink-0 rounded-xl" /></Suspense>}
@@ -904,8 +911,8 @@ export default function Home() {
             {selected && <Suspense fallback={null}><StationCard station={selected} param={param} onClose={() => setSelectedId(null)} className="max-h-[45vh] overflow-y-auto" /></Suspense>}
             {timeline}
             {!selected && !timeline && <div className="self-start">{legends}</div>}
-            {sheet !== "none" && <Sheet open onOpenChange={(open) => { if (!open) setSheet("none"); }}>
-              <SheetContent side="bottom" data-testid="mobile-bottom-sheet" data-snap={sheetSnap} className={cn("mobile-bottom-sheet overflow-hidden rounded-t-2xl border-slate-800 bg-slate-900 p-0 text-slate-100", sheet === "stations" ? "flex flex-col" : "overflow-y-auto")}>
+            {sheet !== "none" && <Sheet open modal={false} onOpenChange={(open) => { if (!open) setSheet("none"); }}>
+              <SheetContent side="bottom" showCloseButton={false} data-testid="mobile-bottom-sheet" data-category={sheet} data-snap={sheetSnap} className="mobile-bottom-sheet overflow-hidden rounded-t-2xl border-slate-800 bg-slate-900 p-0 text-slate-100">
                 <div className="mobile-sheet-grab-zone px-4 pt-2" onTouchStart={(event) => { sheetTouchStart.current = event.touches[0]?.clientY ?? null; }} onTouchEnd={(event) => {
                   const start = sheetTouchStart.current; const end = event.changedTouches[0]?.clientY ?? start;
                   if (start === null || end === null || Math.abs(end - start) < 32) return;
@@ -915,19 +922,52 @@ export default function Home() {
                 }}>
                   <div className="mx-auto h-1 w-10 rounded-full bg-slate-600" />
                   <SheetHeader className="flex-row items-center justify-between p-0 py-3">
-                    <SheetTitle className="font-heading">{sheet === "stations" ? `Stazioni · ${param.label}` : "Layer meteorologici"}</SheetTitle>
-                    <div className="mr-9 flex gap-1" role="group" aria-label="Dimensione del pannello">
+                    <SheetTitle className="font-heading">{{stations: "Stazioni", maps: "Mappe interpolate", radar: "Radar", satellite: "Satellite", models: "Modelli", more: "Altro"}[sheet]}</SheetTitle>
+                    <div className="flex items-center gap-1" role="group" aria-label="Dimensione del pannello">
                       {(["compact", "middle", "expanded"] as const).map((snap, index) => <button key={snap} type="button" aria-label={["Compatto", "Intermedio", "Espanso"][index]} aria-pressed={sheetSnap === snap} onClick={() => setSheetSnap(snap)} className={cn("size-7 rounded-md text-[10px]", sheetSnap === snap ? "bg-sky-700 text-white" : "text-slate-400 hover:bg-slate-800")}>{["½", "¾", "↗"][index]}</button>)}
+                      <button type="button" aria-label="Chiudi pannello" onClick={() => setSheet("none")} className="grid size-9 place-items-center rounded-lg text-slate-300 hover:bg-slate-800"><X className="size-4" /></button>
                     </div>
                   </SheetHeader>
                 </div>
-                <div className={cn("thin-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]", sheet === "stations" && "px-0 pb-0")}>
-                  {sheet === "stations" ? stationList : <><PwaInstallControls />{layerPanel}</>}
+                <div className={cn("thin-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-[calc(env(safe-area-inset-bottom)+5rem)]", sheet === "stations" && "flex flex-col px-0 pb-0")}>
+                  {sheet === "stations" ? <>
+                    <div className="space-y-3 px-4 pb-3">
+                      <section aria-label="Parametro meteorologico">
+                        <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">Parametro</div>
+                        {[["Atmosfera e precipitazioni", PARAMS.filter((item) => !item.marine)], ["Parametri marini", PARAMS.filter((item) => item.marine)]].map(([group, items]) => <div key={group as string} className="mb-2 last:mb-0">
+                          <div className="mb-1 text-[10px] text-slate-500">{group as string}</div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {(items as typeof PARAMS).map((item) => <button key={item.key} type="button" data-testid={`mobile-station-param-${item.key}`} aria-pressed={paramKey === item.key}
+                              onClick={() => {
+                                if (item.marine) {
+                                  const isIspraParameter = item.key === "water_temp_c" || item.key === "sea_level_m";
+                                  setShowIspraBuoys(isIspraParameter); setShowRonBuoys(!isIspraParameter);
+                                } else { setShowIspraBuoys(false); setShowRonBuoys(false); }
+                                setParamKey(item.key);
+                              }}
+                              className={cn("min-h-11 rounded-lg border px-2 text-left text-xs", paramKey === item.key ? "border-sky-500 bg-sky-600/20 text-sky-100" : "border-slate-700 bg-slate-950/50 text-slate-300")}>{item.label}</button>)}
+                          </div>
+                        </div>)}
+                      </section>
+                      <div className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/50 px-3 py-2">
+                        <span className="text-xs text-slate-200">Mostra centraline sulla mappa</span>
+                        <button type="button" data-testid="mobile-stations-visibility" aria-pressed={stationsVisible} onClick={() => setStationsVisible((value) => !value)} className={cn("min-h-11 min-w-14 rounded-lg border px-3 text-xs font-medium", stationsVisible ? "border-sky-500 bg-sky-600 text-white" : "border-slate-700 text-slate-300")}>{stationsVisible ? "ON" : "OFF"}</button>
+                      </div>
+                      <div className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/50 px-3 py-2">
+                        <span className="text-xs text-slate-200">Frecce del vento misurato</span>
+                        <button type="button" data-testid="mobile-station-arrows" aria-pressed={stationArrowsOn} onClick={() => setStationArrowsOn((value) => !value)} className={cn("min-h-11 min-w-14 rounded-lg border px-3 text-xs font-medium", stationArrowsOn ? "border-sky-500 bg-sky-600 text-white" : "border-slate-700 text-slate-300")}>{stationArrowsOn ? "ON" : "OFF"}</button>
+                      </div>
+                    </div>
+                    {stationList}
+                  </> : <>
+                    {sheet === "more" && <PwaInstallControls />}
+                    {layerPanel(sheet, () => setSheet("none"))}
+                  </>}
                 </div>
               </SheetContent>
             </Sheet>}
           </div>
-          <nav className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-slate-800 bg-slate-950/98 px-1 pb-[env(safe-area-inset-bottom)] pt-1" aria-label="Navigazione principale" data-testid="mobile-bottom-nav">
+          <nav className={cn("mobile-bottom-nav fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-slate-800 bg-slate-950/98 px-1 pb-[env(safe-area-inset-bottom)] pt-1", sheet !== "none" && "z-[60]")} aria-label="Navigazione principale" data-testid="mobile-bottom-nav">
             {mobileActions.map(({ key, label, icon: Icon, active, run }) => <button key={key} type="button" data-testid={`mobile-nav-${key}`} title={key === "thermal" ? "Mappe interpolate" : label} aria-label={key === "thermal" ? "Mappe interpolate" : label} aria-pressed={active} onClick={run} className={cn("flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg text-slate-400 active:bg-slate-800", active && "text-sky-300")}>
               <Icon className="size-[18px]" /><span className="text-[9px] font-medium leading-none">{label}</span>
               {key === "stations" && <span className="sr-only">{visible.length} centraline visibili</span>}
