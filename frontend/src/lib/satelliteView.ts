@@ -117,7 +117,10 @@ export function satelliteDetailBounds(
   // Keep the pre-acquired 2048 px panoramas on broad and medium views. Only
   // ask for a custom Worker crop after the user zooms well into an area that
   // the fixed Sardinia or Mediterranean archive cannot cover at native scale.
-  if (zoom < 6.5 || !bbox) return null;
+  // Ordinary island-wide and regional views should reuse the scheduled KV
+  // panoramas. A 2048 px viewport crop is useful only at close zoom, where
+  // the fixed regional image would otherwise become visibly soft.
+  if (zoom < 8.5 || !bbox) return null;
   const [viewNorth, viewEast, viewSouth, viewWest] = bbox;
   const viewInsideSardegna = satelliteArchiveBoundsForView(bbox) === SATELLITE_ARCHIVE_BOUNDS.sardegna;
   if (viewInsideSardegna) {

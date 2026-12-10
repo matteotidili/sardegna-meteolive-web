@@ -28,22 +28,21 @@ describe("Mediterranean satellite archive", () => {
     expect(satelliteViewportBounds([[-80, -80], [80, 80]], null)).toEqual(full);
   });
 
-  it("requests quantized zoom detail for all raster products, including MTG VIS HRFI", () => {
+  it("keeps scheduled archive frames on normal views and requests crops only at close zoom", () => {
     const domain: [number, number][] = [[-80, -80], [80, 80]];
     const bbox: [number, number, number, number] = [42, 12, 38, 7];
-    const detail = satelliteDetailBounds(domain, bbox, 7);
+    expect(satelliteDetailBounds(domain, bbox, 8)).toBeNull();
+    const detail = satelliteDetailBounds(domain, bbox, 9);
     expect(detail).not.toBeNull();
-    expect(detail).toEqual(satelliteDetailBounds(domain, bbox, 7));
-    // Product identity no longer suppresses detail requests; this is the same
-    // path used by vis06 (MTG VIS HRFI) and all other raster satellite layers.
-    expect(satelliteDetailBounds(domain, bbox, 4)).toBeNull();
+    expect(detail).toEqual(satelliteDetailBounds(domain, bbox, 9));
+    expect(satelliteDetailBounds(domain, bbox, 6)).toBeNull();
   });
 
 
   it("uses fixed high-resolution Sardinia bounds only when the viewport fits the archive", () => {
     const domain: [number, number][] = [[-80, -80], [80, 80]];
-    expect(satelliteDetailBounds(domain, [41, 10.5, 39, 8], 8)).toEqual([[37.8, 6.8], [42.4, 11.3]]);
-    expect(satelliteDetailBounds(domain, [44, 13, 36, 5], 8)).not.toEqual([[37.8, 6.8], [42.4, 11.3]]);
+    expect(satelliteDetailBounds(domain, [41, 10.5, 39, 8], 9)).toEqual([[37.8, 6.8], [42.4, 11.3]]);
+    expect(satelliteDetailBounds(domain, [44, 13, 36, 5], 9)).not.toEqual([[37.8, 6.8], [42.4, 11.3]]);
     expect(satelliteArchiveBoundsForView([41, 10.5, 39, 8])).toEqual([[37.8, 6.8], [42.4, 11.3]]);
     expect(satelliteArchiveBoundsForView([44, 13, 36, 5])).toEqual([[29.5, -8], [48.2, 37.5]]);
     expect(satelliteArchiveBoundsForView(null)).toEqual([[29.5, -8], [48.2, 37.5]]);
