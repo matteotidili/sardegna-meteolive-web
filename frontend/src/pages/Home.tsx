@@ -893,6 +893,7 @@ export default function Home() {
   const simpleFocus = useMemo(() => experienceMode === "simple" && simpleSelectedPlace
     ? { lat: simpleSelectedPlace.lat, lon: simpleSelectedPlace.lon, name: simpleSelectedPlace.name } : null,
   [experienceMode, simpleSelectedPlace?.id, simpleSelectedPlace?.lat, simpleSelectedPlace?.lon, simpleSelectedPlace?.name]);
+  const stationsLayerVisible = stationsVisible && (!thermalEnabled || thermalDisplay !== "field");
   const mapProps = {
     satelliteBounds: satProduct ? satDomainBounds ?? shownSat?.overlay.bounds ?? MEDITERRANEAN_BOUNDS : null,
     basemap, stations: visible, param, selectedId, onSelect: setSelectedId, radar: mapRadarLayer,
@@ -909,9 +910,8 @@ export default function Home() {
     subregions: subregionsOn, municipalities: municipalOn, territoryGroups: territoriesOn ? territoryGroups : EMPTY_TERRITORY_GROUPS, marineVectors: visibleMarineVectors,
     focusPlace: simpleFocus,
     simpleMode: experienceMode === "simple", largeMarkers: simpleLargeMarkers,
-    thermal:thermalLayer, thermalOpacity, showStations:stationsVisible && (!thermalEnabled||thermalDisplay!=="field"), onThermalPoint:setThermalPoint,
+    thermal:thermalLayer, thermalOpacity, showStations:stationsLayerVisible, onThermalPoint:setThermalPoint,
   };
-  const stationsLayerVisible = stationsVisible && (!thermalEnabled || thermalDisplay !== "field");
   const legends = (
     <>
       {thermalLayer && thermalEnabled && thermalDisplay !== "stations" && <div className="mb-1"><ThermalMapLegend title={thermalVariable==="temp"?"Temperatura interpolata":thermalVariable==="tmin"?"Minima giornaliera interpolata":"Massima giornaliera interpolata"} /></div>}
