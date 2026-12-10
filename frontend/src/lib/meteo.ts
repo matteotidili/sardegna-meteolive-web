@@ -331,7 +331,7 @@ export const AROME_NOTES: Record<string, string> = {
   snow_1h: "Accumulo di neve nell'ora precedente, espresso in equivalente d'acqua.",
   snow_acc: "Neve cumulata in equivalente d'acqua, non altezza al suolo.",
   frozen_acc: "Neve e graupel cumulati in equivalente d'acqua.",
-  cloud_layers: "Composizione RGB dei campi di copertura bassa, media e alta. La copertura totale (%) è un campo AROME separato; gli strati non indicano una quota esatta.",
+  cloud_layers: "Composizione RGB dei campi di copertura bassa, media e alta; gli strati non indicano una quota esatta.",
   cape: "CAPE_INS è la MUCAPE istantanea: massimo della CAPE calcolata nei primi 3000 m sopra il suolo del modello, secondo il glossario ufficiale Météo-France. È un indicatore energetico, non una classificazione autonoma della pericolosità dei temporali.",
 };
 export const PHASE_LABELS: Record<string, string> = { "1": "Pioggia", "2": "Neve", "3": "Graupel", "4": "Mista" };
