@@ -3,7 +3,7 @@ import { apiGet } from "@/lib/api";
 import { decodeWind } from "@/lib/windFlow";
 import {
   getAlerts, getArome, getAromeComplete, getDemElevation, getFrp, getModelPoint, getOpera, getRadar, getRain48, getSatellite, getStationHistory,
-  getAromePointValue, getDpcAccumulationTime, getGustGrid, getStations, getWindMeta,
+  getAromePointValue, getAromeCloudLayerPointValues, getDpcAccumulationTime, getGustGrid, getStations, getWindMeta,
 } from "@/lib/clientData";
 import type { PointValue, RadarFrames, Station, WindGrid } from "@/lib/types";
 import { fetchThermalAnalysis, fetchThermalContours } from "@/lib/thermalMaps";
@@ -36,8 +36,15 @@ export const useAromePoint = (request: AromePointRequest | null) => useQuery<Poi
   enabled: !!request,
   staleTime: Infinity,
   retry: false,
-  queryFn: () => getAromePointValue(request!.lat, request!.lon, request!.url, request!.bounds,
-    request!.key, request!.label, request!.unit, request!.stops, request!.maskUrl, request!.leadHours),
+  queryFn: async () => {
+    if (request!.key === "cloud_layers") return {
+      key: request!.key, label: request!.label, unit: request!.unit, value: null, direction_deg: null,
+      method: "Composizione RGB dei tre strati; i valori sono percentuali distinte, non una copertura totale.",
+      components: await getAromeCloudLayerPointValues(request!.lat, request!.lon, request!.bounds, request!.leadHours),
+    };
+    return getAromePointValue(request!.lat, request!.lon, request!.url, request!.bounds,
+      request!.key, request!.label, request!.unit, request!.stops, request!.maskUrl, request!.leadHours);
+  },
 });
 
 export const useStationHistory = (s: Station | null) =>

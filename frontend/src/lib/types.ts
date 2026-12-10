@@ -220,6 +220,7 @@ export interface WindMeta { run_time: string; grid: WindGrid; frames: WindFrame[
 
 export interface PointValue {
   key: string; label: string; unit: string; value: number | null; direction_deg: number | null; method: string;
+  components?: PointValue[];
 }
 export interface ModelPoint {
   run_time: string; lead_hours: number; valid_time: string; offset_min: number; values: PointValue[]; note: string;

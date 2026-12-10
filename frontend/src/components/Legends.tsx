@@ -74,6 +74,13 @@ export function AromeLegend({ meta, isPrecip, hourlyPrecipStops }: {
       </div>
     );
   }
+  if (meta?.scale === "cloud_layers") {
+    return <div className="mt-2 rounded-xl border border-sky-900/70 bg-slate-950/90 p-2.5 text-slate-200 shadow-xl backdrop-blur-xl" data-testid="arome-legend" data-scale="cloud_layers">
+      <div className="mb-2 text-[10px] font-semibold">Nuvolosità multistrato · copertura percentuale</div>
+      <div className="flex flex-wrap gap-x-3 gap-y-1.5 text-[10px] text-slate-300">{[["#ff0000", "Nubi basse"], ["#00cc00", "Nubi medie"], ["#0000ff", "Nubi alte"]].map(([color, label]) => <span key={label} className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: color }} />{label}</span>)}</div>
+      <p className="mt-2 text-[9px] text-slate-500">La sovrapposizione combina i livelli RGB; il colore non indica quota o copertura totale.</p>
+    </div>;
+  }
   // Soglie e colori provengono dal manifest usato per generare i raster.
   const stops = isPrecip ? hourlyPrecipStops?.length ? hourlyPrecipStops : AROME_PRECIP_STOPS : meta?.stops ?? [];
   if (!stops.length) return null;
