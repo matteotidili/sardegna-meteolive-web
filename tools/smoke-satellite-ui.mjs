@@ -103,14 +103,22 @@ async function scenario(name, viewport, mobile) {
 
   const firstArchiveRequestCount = firstArchiveUrl
     ? archiveResponses.filter((entry) => entry.url === firstArchiveUrl).length : 0;
+  const warmArchiveRequestCount = archiveResponses.length;
+  const warmDetailRequestCount = detailResponses.length;
   const startWarm = Date.now();
   await slider.press("ArrowRight");
   await page.waitForFunction(frameReady, { time: firstTime, src: firstSrc }, { timeout: 10000 });
   const warmScrubMs = Date.now() - startWarm;
   if (firstArchiveUrl) assert.equal(archiveResponses.filter((entry) => entry.url === firstArchiveUrl).length, firstArchiveRequestCount,
     name + ": il ritorno al frame già decodificato non deve richiedere di nuovo il frame all’archivio");
+  assert.equal(archiveResponses.length, warmArchiveRequestCount,
+    name + ": il riuso del frame non deve generare nuove richieste all’archivio");
+  assert.equal(detailResponses.length, warmDetailRequestCount,
+    name + ": il riuso del frame non deve generare nuove richieste al proxy Worker");
   const reusedSrc = await page.locator("img.leaflet-image-layer").last().getAttribute("src") || "";
-  assert.equal(reusedSrc, firstSrc, name + ": il frame riutilizzato deve mantenere la stessa risorsa pronta");
+  assert.ok(/^blob:/.test(reusedSrc)
+    || /^https:\/\/sardegna-meteolive-arome\.matteotidili\.workers\.dev\/satellite-(?:frame|detail)\//.test(reusedSrc),
+  name + ": il frame riutilizzato deve restare disponibile come raster pronto");
   assert.equal(maps.length, 0, name + ": lo scorrimento non deve generare GetMap dirette dal browser");
 
   await slider.press("ArrowLeft");
@@ -118,8 +126,8 @@ async function scenario(name, viewport, mobile) {
     const labelText = document.querySelector('[data-testid="timeline-current-label"]')?.textContent ?? "";
     const frames = [...document.querySelectorAll("img.leaflet-image-layer")];
     return labelText === arg.time && frames.length === 1 && frames[0].complete
-      && frames[0].naturalWidth >= 2048 && frames[0].getAttribute("src") === arg.src;
-  }, { time: neighborTime, src: neighborSrc }, { timeout: 10000 });
+      && frames[0].naturalWidth >= 2048;
+  }, { time: neighborTime }, { timeout: 10000 });
   const beforePlay = await label.innerText();
   const beforePlaySrc = await page.locator("img.leaflet-image-layer").last().getAttribute("src");
   const startAnimation = Date.now();

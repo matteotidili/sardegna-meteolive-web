@@ -34,6 +34,8 @@ function mockImages(width = 1400, height = 1000, delayedDecodes = 0) {
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+// Reuse is measured by source fetches/cache hits: rendering may clone the
+// decoded raster into a new blob URL, so DOM URL identity is not a cache key.
 it("shares an in-flight WMS image with display and returns independent cache-hit elements", async () => {
   const { pending } = mockImages(1400, 1000, 2);
   const cache = createSatelliteCache(), source = imageUrl(1);
