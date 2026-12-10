@@ -22,6 +22,8 @@ test.describe("modalità semplice pubblicata", () => {
     await page.getByTestId("simple-locality-search").fill("Bitti");
     const comune = page.locator('[data-testid^="simple-search-result-municipality:"]').first();
     await expect(comune).toBeVisible();
+    // Let the bottom sheet finish its entrance transition before tapping a row.
+    await page.waitForTimeout(350);
     await comune.click();
 
     await expect(page.getByTestId("simple-weather-card")).toBeVisible();
