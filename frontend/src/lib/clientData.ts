@@ -478,7 +478,8 @@ export async function getAromePointValue(
   let decimals = 1;
   let method = "dato numerico originale non disponibile";
   const catalog = await forecastJson("forecast-complete.json");
-  const rawNumeric = (catalog.numeric_fields as Record<string, AromeNumericField> | undefined)?.[key];
+  const numericKey = key === "precip_1h" ? "rain_1h" : key;
+  const rawNumeric = (catalog.numeric_fields as Record<string, AromeNumericField> | undefined)?.[numericKey];
   const proxyBase = await numericProxyBase();
   const numeric = rawNumeric ? proxiedNumericField(rawNumeric, proxyBase) : undefined;
   if (numeric && Number.isFinite(leadHours)) {
@@ -499,7 +500,7 @@ export async function getAromePointValue(
 }
 
 export async function getAromeCloudLayerPointValues(lat: number, lon: number, bounds: [number, number][], leadHours: number) {
-  const defs = [["cloud_low", "Nuvolosità bassa"], ["cloud_mid", "Nuvolosità media"], ["cloud_high", "Nuvolosità alta"]] as const;
+  const defs = [["cloud_low", "Nuvolosità bassa"], ["cloud_mid", "Nuvolosità media"], ["cloud_high", "Nuvolosità alta"], ["cloud_total", "Nuvolosità totale"]] as const;
   return Promise.all(defs.map(([key, label]) => getAromePointValue(lat, lon, "", bounds, key, label, "%", [], undefined, leadHours)));
 }
 
