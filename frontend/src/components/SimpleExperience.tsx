@@ -54,8 +54,8 @@ export function SimpleExperience({ results, favorites, favoriteSummaries, primar
   const togglePanel = (next: Exclude<Panel, null>) => setPanel((current) => current === next ? null : next);
   const choose = (place: SearchPlace) => { onPick(place); setPanel(null); setQuery(""); onSearch(""); };
 
-  return <div data-testid="simple-mode" className={cn("simple-mode fixed inset-0 z-10", preferences.contrast && "simple-high-contrast", preferences.reduceMotion && "simple-reduced-motion", `simple-text-${preferences.text}`, preferences.markers && "simple-large-markers")}>
-    <header className="simple-header fixed inset-x-2 top-[calc(env(safe-area-inset-top)+.5rem)] z-30 mx-auto flex max-w-3xl flex-col gap-2 rounded-2xl border border-slate-700 bg-slate-950/95 p-3 text-white shadow-2xl md:inset-x-5 md:top-4">
+  return <div data-testid="simple-mode" className={cn("simple-mode pointer-events-none fixed inset-0 z-10", preferences.contrast && "simple-high-contrast", preferences.reduceMotion && "simple-reduced-motion", `simple-text-${preferences.text}`, preferences.markers && "simple-large-markers")}>
+    <header className="simple-header pointer-events-auto fixed inset-x-2 top-[calc(env(safe-area-inset-top)+.5rem)] z-30 mx-auto flex max-w-3xl flex-col gap-2 rounded-2xl border border-slate-700 bg-slate-950/95 p-3 text-white shadow-2xl md:inset-x-5 md:top-4">
       <div className="flex items-center gap-2">
         <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-sky-600 font-bold">SM</div>
         <div className="min-w-0 flex-1 leading-tight"><div className="font-semibold">Sardegna MeteoLive</div><div className="text-xs text-slate-300">Meteo vicino a te</div></div>
@@ -74,7 +74,7 @@ export function SimpleExperience({ results, favorites, favoriteSummaries, primar
 
     {children}
 
-    <nav aria-label="Navigazione semplice" data-testid="simple-bottom-nav" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-slate-700 bg-slate-950/98 px-2 pt-1 pb-[calc(env(safe-area-inset-bottom)+.25rem)] text-white shadow-[0_-8px_24px_rgba(0,0,0,.32)]">
+    <nav aria-label="Navigazione semplice" data-testid="simple-bottom-nav" className="pointer-events-auto fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-slate-700 bg-slate-950/98 px-2 pt-1 pb-[calc(env(safe-area-inset-bottom)+.25rem)] text-white shadow-[0_-8px_24px_rgba(0,0,0,.32)]">
       {NAV.map(({ key, label, icon: Icon }) => <button key={key} type="button" data-testid={`simple-nav-${key}`} aria-pressed={key === "map" ? panel === null : panel === key} onClick={() => key === "map" ? (setPanel(null), onResetMap()) : togglePanel(key)} className={cn("flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-slate-300 hover:bg-slate-800", panel === key && "text-sky-200")}><Icon className="size-5" /><span className="text-xs font-medium">{label}</span></button>)}
     </nav>
 
