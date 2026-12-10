@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MEDITERRANEAN_BOUNDS, mercBbox } from "./mapControls";
-import { regionalSatelliteUrl, satelliteArchiveUrl, satelliteDetailBounds, satelliteDetailProxyUrl,
+import { regionalSatelliteUrl, satelliteArchiveBoundsForView, satelliteArchiveUrl, satelliteDetailBounds, satelliteDetailProxyUrl,
   satelliteRegionBounds, satelliteViewportBounds, satelliteMinZoom } from "./satelliteView";
 
 describe("Mediterranean satellite archive", () => {
@@ -44,6 +44,9 @@ describe("Mediterranean satellite archive", () => {
     const domain: [number, number][] = [[-80, -80], [80, 80]];
     expect(satelliteDetailBounds(domain, [41, 10.5, 39, 8], 8)).toEqual([[37.8, 6.8], [42.4, 11.3]]);
     expect(satelliteDetailBounds(domain, [44, 13, 36, 5], 8)).not.toEqual([[37.8, 6.8], [42.4, 11.3]]);
+    expect(satelliteArchiveBoundsForView([41, 10.5, 39, 8])).toEqual([[37.8, 6.8], [42.4, 11.3]]);
+    expect(satelliteArchiveBoundsForView([44, 13, 36, 5])).toEqual([[29.5, -8], [48.2, 37.5]]);
+    expect(satelliteArchiveBoundsForView(null)).toEqual([[29.5, -8], [48.2, 37.5]]);
   });
 
   it("maps the six retained satellite products to shared archive packages without browser WMS fallbacks", () => {
