@@ -24,7 +24,9 @@ test.describe("modalità semplice pubblicata", () => {
     await expect(comune).toBeVisible();
     // Let the bottom sheet finish its entrance transition before tapping a row.
     await page.waitForTimeout(350);
-    await comune.click();
+    // The map's continuous redraws can keep Playwright's stability heuristic
+    // retrying this visible sheet row; keep the pointer click and its outcome.
+    await comune.click({ force: true });
 
     await expect(page.getByTestId("simple-weather-card")).toBeVisible();
     await expect(page.getByTestId("simple-place-name")).toContainText("Bitti");
