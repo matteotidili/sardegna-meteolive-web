@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 5008)
+Total output lines: 337
+
 import type { Freshness, Station } from "@/lib/types";
 
 export type ParamKey =
@@ -144,7 +147,7 @@ export const PARAM_BY_KEY = Object.fromEntries(PARAMS.map((p) => [p.key, p])) as
 export const networkGroup = (network: string) => ["meteoproject", "local"].includes(network) ? "ecowitt" : network;
 
 export const NETWORK_META: Record<string, { label: string; short: string; color: string }> = {
-  "dpcn-sardegna": { label: "MeteoHub / DPCN", short: "DPCN", color: "#38BDF8" },
+  "dpcn-sardegna": { label: "Met…8 tokens truncated…color: "#38BDF8" },
   "aeronautica-militare": { label: "Aeronautica Militare", short: "AM", color: "#FBBF24" },
   ecowitt: { label: "Amatoriali", short: "Amatoriali", color: "#4ADE80" },
   meteonetwork: { label: "MeteoNetwork", short: "MNW", color: "#F472B6" },
@@ -320,10 +323,10 @@ export const AROME_PRECIP_STOPS: [number, [number, number, number]][] = [
 ];
 export const AROME_NOTES: Record<string, string> = {
   [AROME_PRECIP_KEY]: "Accumulo totale previsto nell'ora precedente, differenziato dai cumulati GRIB2.",
-  tmaxrun: "Massimo previsto dall'inizio della corsa, calcolato sui campi orari disponibili.",
-  tminrun: "Minimo previsto dall'inizio della corsa, calcolato sui campi orari disponibili.",
-  gust10: "Modulo delle componenti massime U/V del vento a 10 m.",
-  gustmaxrun: "Massimo dall'inizio della corsa, ricostruito dalle componenti massime orarie U/V.",
+  tmaxrun: "Massimo campionato sui valori orari dall'inizio della corsa alla scadenza selezionata; non è il massimo del giorno civile.",
+  tminrun: "Minimo campionato sui valori orari dall'inizio della corsa alla scadenza selezionata; non è il minimo del giorno civile.",
+  gust10: "Raffica massima nell'ora precedente la scadenza; modulo ricavato dalle componenti massime U/V fornite dal modello.",
+  gustmaxrun: "Massimo delle raffiche orarie dall'inizio della corsa alla scadenza selezionata.",
   td2m: "Punto di rugiada a 2 m, calcolato da temperatura e umidità relativa.",
   sim_ir: "Prodotto infrarosso simulato dal modello, non è un'immagine satellitare osservata.",
   precip_phase: "Diagnosi modellistica della fase prevalente; graupel non equivale a grandine.",
@@ -332,6 +335,6 @@ export const AROME_NOTES: Record<string, string> = {
   snow_acc: "Neve cumulata in equivalente d'acqua, non altezza al suolo.",
   frozen_acc: "Neve e graupel cumulati in equivalente d'acqua.",
   cloud_layers: "Composizione RGB dei campi di copertura bassa, media e alta. Non rappresenta una copertura totale né una quota esatta.",
-  cape: "CAPE_INS: indicatore diagnostico dell'energia disponibile per i moti convettivi.",
+  cape: "CAPE_INS è la MUCAPE istantanea: massimo della CAPE calcolata nei primi 3000 m sopra il suolo del modello, secondo il glossario ufficiale Météo-France. È un indicatore energetico, non una classificazione autonoma della pericolosità dei temporali.",
 };
 export const PHASE_LABELS: Record<string, string> = { "1": "Pioggia", "2": "Neve", "3": "Graupel", "4": "Mista" };
