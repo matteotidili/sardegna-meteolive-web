@@ -18,6 +18,19 @@ export function satelliteArchiveRegion(bounds: [number, number][]): "overview" |
   return null;
 }
 
+/** Use the Sardinia KV mosaic only when it fully covers the current viewport;
+ * otherwise retain the wider Mediterranean archive. The map may pan and zoom
+ * without asking EUMETSAT to render a new panorama. */
+export function satelliteArchiveBoundsForView(bbox?: [number, number, number, number] | null): [number, number][] {
+  if (!bbox) return SATELLITE_ARCHIVE_BOUNDS.overview;
+  const [north, east, south, west] = bbox;
+  const [[regionSouth, regionWest], [regionNorth, regionEast]] = SATELLITE_ARCHIVE_BOUNDS.sardegna;
+  if (south >= regionSouth && north <= regionNorth && west >= regionWest && east <= regionEast) {
+    return SATELLITE_ARCHIVE_BOUNDS.sardegna;
+  }
+  return SATELLITE_ARCHIVE_BOUNDS.overview;
+}
+
 export function satelliteArchiveUrl(
   layer: string, style: string, bounds: [number, number][], time: string, _fallbackUrl: string, format = "image/jpeg",
 ): string | null {
@@ -101,11 +114,13 @@ export function satelliteDetailBounds(
   bbox: [number, number, number, number] | null | undefined,
   zoom: number,
 ): [number, number][] | null {
-  if (zoom < 5.5 || !bbox) return null;
+  // Keep the pre-acquired 2048 px panoramas on broad and medium views. Only
+  // ask for a custom Worker crop after the user zooms well into an area that
+  // the fixed Sardinia or Mediterranean archive cannot cover at native scale.
+  if (zoom < 6.5 || !bbox) return null;
   const [viewNorth, viewEast, viewSouth, viewWest] = bbox;
-  const viewLat = (viewNorth + viewSouth) / 2, viewLon = (viewEast + viewWest) / 2;
-  if (viewNorth - viewSouth <= 4.5 && viewEast - viewWest <= 4.5
-    && viewLat >= 38.2 && viewLat <= 42.0 && viewLon >= 7.2 && viewLon <= 10.9) {
+  const viewInsideSardegna = satelliteArchiveBoundsForView(bbox) === SATELLITE_ARCHIVE_BOUNDS.sardegna;
+  if (viewInsideSardegna) {
     return SATELLITE_ARCHIVE_BOUNDS.sardegna;
   }
   const full = satelliteRegionBounds(domain);
