@@ -19,7 +19,7 @@ export function satelliteArchiveRegion(bounds: [number, number][]): "overview" |
 }
 
 export function satelliteArchiveUrl(
-  layer: string, style: string, bounds: [number, number][], time: string, fallbackUrl: string, format = "image/jpeg",
+  layer: string, style: string, bounds: [number, number][], time: string, _fallbackUrl: string, format = "image/jpeg",
 ): string | null {
   const region = satelliteArchiveRegion(bounds);
   const name = layer.split(":").at(-1);
@@ -35,7 +35,6 @@ export function satelliteArchiveUrl(
   const extension = format === "image/png" ? "png" : format === "image/jpeg" ? "jpg" : null;
   if (!extension) return null;
   const url = new URL(`/satellite-frame/${product}/${region}/${stamp}.${extension}`, SATELLITE_ARCHIVE_WORKER);
-  url.searchParams.set("fallback", fallbackUrl);
   return url.toString();
 }
 
