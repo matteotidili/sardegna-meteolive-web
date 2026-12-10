@@ -47,35 +47,20 @@ it("combines new station history with earlier rain and retains good series throu
   await expect(getStationHistory(station)).resolves.toMatchObject({ points: history.points, retained: true });
 });
 
-it("opens the IR archive from published catalogue times with no image probes", async () => {
-  const latest = "2026-11-18T12:00:00Z";
-  const dimension = {
-    textContent: `2024-09-23T00:00:00Z/${latest}/PT10M`,
-    getAttribute: (key: string) => key === "name" ? "time" : key === "default" ? latest : null,
-  };
-  const unrelatedDimension = {
-    textContent: "2026-11-18T11:55:00Z/2026-11-18T12:00:00Z/PT5M",
-    getAttribute: (key: string) => key === "name" ? "time" : key === "default" ? "2026-11-18T12:00:00Z" : null,
-  };
-  const value = (localName: string, textContent: string) => ({ localName, textContent });
-  const layer = { parentElement: null, children: [value("Name", "ir105_hrfi"), { ...dimension, localName: "Dimension" }, {
-    localName: "EX_GeographicBoundingBox", children: [value("westBoundLongitude", "-80"), value("eastBoundLongitude", "80"), value("southBoundLatitude", "-80"), value("northBoundLatitude", "80")],
-  }] };
-  vi.stubGlobal("DOMParser", class {
-    parseFromString() { return {
-      documentElement: { localName: "WMS_Capabilities" },
-      getElementsByTagName: () => [],
-      getElementsByTagNameNS: (_ns: string, tag: string) => tag === "Layer" ? [layer] : [unrelatedDimension, dimension],
-    }; }
-  });
-  const fetcher = vi.fn(async (_url: string) => new Response("<catalogue/>"));
+it("loads the six timelines from the archived manifest without browser-side EUMETSAT catalog requests", async () => {
+  const products = ["ir105", "vis06", "sandwich", "rdt", "geocolour", "cloudtype"].map((product) => ({
+    product, label: product, layer: product, attribution: "EUMETSAT", format: "image/png", step_minutes: 10,
+    wms_url: "https://view.eumetsat.int/geoserver/wms", bounds: [[29.5, -8], [48.2, 37.5]],
+    frames: ["2026-12-10T09:00:00.000Z"], latest: "2026-12-10T09:00:00.000Z", daytime_only: false,
+    ...(product === "sandwich" ? { sandwich_visible: { wms_url: "https://view.eumetsat.int/geoserver/wms", layer: "mtg_fd:vis06_hrfi", format: "image/jpeg" } } : {}),
+  }));
+  const fetcher = vi.fn(async (_url: string) => Response.json({ products }));
   vi.stubGlobal("fetch", fetcher);
-  const catalog = await getSatellite("ir105");
+  const catalogs = await Promise.all(products.map(({ product }) => getSatellite(product)));
   expect(fetcher).toHaveBeenCalledOnce();
-  expect(fetcher.mock.calls[0][0]).toContain("/geoserver/ows?service=WMS&request=GetCapabilities&version=1.3.0");
-  expect(catalog.frames).toHaveLength(19);
-  expect(catalog.frames[0]).toBe("2026-11-18T09:00:00.000Z");
-  expect(catalog.frames.at(-1)).toBe("2026-11-18T12:00:00.000Z");
+  expect(String(fetcher.mock.calls[0][0])).toBe("https://sardegna-meteolive-arome.matteotidili.workers.dev/satellite-manifest");
+  expect(catalogs.map(({ product }) => product)).toEqual(["ir105", "vis06", "sandwich", "rdt", "geocolour", "cloudtype"]);
+  expect(catalogs.every(({ frames }) => frames.length === 1)).toBe(true);
 });
 
 it("rejects retired satellite products without requesting EUMETSAT metadata", async () => {
