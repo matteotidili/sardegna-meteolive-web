@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Accessibility, ArrowUpRight, Bookmark, CloudRain, CloudSun, LocateFixed, Map as MapIcon, Search, Star, Thermometer, Wind, X } from "lucide-react";
+import { ArrowUpRight, Bookmark, CloudRain, CloudSun, LocateFixed, Map as MapIcon, Search, Star, Thermometer, Wind, X } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import type { SearchPlace } from "@/lib/localitySearch";
@@ -59,7 +59,7 @@ export function SimpleExperience({ results, favorites, favoriteSummaries, primar
       <div className="flex items-center gap-2">
         <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-sky-600 font-bold">SM</div>
         <div className="min-w-0 flex-1 leading-tight"><div className="font-semibold">Sardegna MeteoLive</div><div className="text-xs text-slate-300">Meteo vicino a te</div></div>
-        <button type="button" data-testid="simple-accessibility-open" aria-label="Impostazioni di accessibilità" onClick={() => setPanel("accessibility")} className="grid size-11 shrink-0 place-items-center rounded-xl border border-slate-600 bg-slate-900 hover:bg-slate-800"><Accessibility className="size-5" /></button>
+        <button type="button" data-testid="simple-accessibility-open" aria-label="Impostazioni di accessibilità" onClick={() => setPanel("accessibility")} className="min-h-11 shrink-0 rounded-xl border border-slate-600 bg-slate-900 px-3 text-sm font-semibold hover:bg-slate-800">Accessibilità</button>
         <button type="button" data-testid="simple-advanced-toggle" onClick={onAdvanced} className="min-h-11 shrink-0 rounded-xl bg-sky-700 px-3 text-sm font-semibold hover:bg-sky-600">Modalità avanzata</button>
       </div>
       <div className="flex gap-2">
