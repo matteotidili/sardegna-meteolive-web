@@ -5,7 +5,7 @@ import { createSatellitePrefetchScheduler, satelliteCache, satellitePrefetchBudg
 import { preloadOverlayImage } from "@/lib/overlayImage";
 import { prefetchDpcFrame } from "@/lib/dpcRadar";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Accessibility, Settings2, List, RefreshCw, Map as MapIcon, Plus, Minus, LocateFixed, Box, MonitorPlay, PanelLeftOpen, PanelLeftClose, Grid2x2, Radar, Satellite, CloudSun, MoreHorizontal, X } from "lucide-react";
+import { Settings2, List, RefreshCw, Map as MapIcon, Plus, Minus, LocateFixed, Box, MonitorPlay, PanelLeftOpen, PanelLeftClose, Grid2x2, Radar, Satellite, CloudSun, MoreHorizontal, X } from "lucide-react";
 import OpsClock from "@/components/OpsClock";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -970,7 +970,7 @@ export default function Home() {
           {wallOn && <OpsClock />}
           <div className="flex shrink-0 items-center gap-1.5">
             <button type="button" data-testid="advanced-accessibility-open" aria-label="Impostazioni di accessibilità" onClick={() => setAccessibilityOpen(true)} className="grid size-11 place-items-center rounded-lg border border-slate-600 bg-slate-950/70 text-slate-100 hover:border-sky-400"><Settings2 className="size-5" /></button>
-            <button type="button" data-testid="advanced-simple-toggle" onClick={() => { setExperienceMode("simple"); setSheet("none"); }} className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-slate-600 bg-slate-950/70 px-2 text-sm text-slate-100 hover:border-sky-400"><Accessibility className="size-4" /><span>Semplice</span></button>
+            <button type="button" data-testid="advanced-simple-toggle" onClick={() => { setExperienceMode("simple"); setSheet("none"); }} className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-slate-600 bg-slate-950/70 px-2 text-sm text-slate-100 hover:border-sky-400"><span>Semplice</span></button>
             {isDesktop && (
               <button data-testid="wall-mode-toggle" aria-pressed={wallOn} onClick={toggleWall} title={wallOn ? "Esci dalla modalità sala" : "Modalità sala: schermo intero per monitor di sala operativa"}
                 className={cn("inline-flex h-8 items-center gap-1.5 rounded-lg border px-2 text-xs transition-colors",
