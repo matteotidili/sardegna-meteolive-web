@@ -5,7 +5,7 @@ import { createSatellitePrefetchScheduler, satelliteCache, satellitePrefetchBudg
 import { preloadOverlayImage } from "@/lib/overlayImage";
 import { prefetchDpcFrame } from "@/lib/dpcRadar";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { List, RefreshCw, Map as MapIcon, Plus, Minus, LocateFixed, Box, MonitorPlay, PanelLeftOpen, PanelLeftClose, Grid2x2, Radar, Satellite, CloudSun, MoreHorizontal, X } from "lucide-react";
+import { Accessibility, Settings2, List, RefreshCw, Map as MapIcon, Plus, Minus, LocateFixed, Box, MonitorPlay, PanelLeftOpen, PanelLeftClose, Grid2x2, Radar, Satellite, CloudSun, MoreHorizontal, X } from "lucide-react";
 import OpsClock from "@/components/OpsClock";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -39,6 +39,9 @@ import { marineImageUrl, type MarineForcing, type MarineModel, type MarineParame
 import { marineViewportBounds } from "@/lib/marineViewport";
 import { sampleThermalPoint, thermalBounds, thermalRasterUrl, type ThermalVariable } from "@/lib/thermalMaps";
 import { PwaInstallControls } from "@/components/PwaLifecycle";
+import { AccessibilitySettings, SimpleExperience, SimpleWeatherCard } from "@/components/SimpleExperience";
+import MUNICIPALITIES from "@/data/sardegna-comuni.json";
+import { distanceKm, searchPlaces, type Municipality, type SearchPlace } from "@/lib/localitySearch";
 
 const MapView3D = lazy(() => import("@/components/MapView3D"));
 const StationList = lazy(() => import("@/components/StationList"));
@@ -53,6 +56,18 @@ const satellitePrefetchScheduler = createSatellitePrefetchScheduler();
 
 export default function Home() {
   const isDesktop = useIsDesktop();
+  const [experienceMode, setExperienceMode] = usePersistentState<"simple" | "advanced">("experience-mode", isDesktop ? "advanced" : "simple");
+  const [simpleTextSize, setSimpleTextSize] = usePersistentState<"standard" | "large" | "xlarge">("simple-text-size", "standard");
+  const [simpleHighContrast, setSimpleHighContrast] = usePersistentState("simple-high-contrast", false);
+  const [simpleLargeMarkers, setSimpleLargeMarkers] = usePersistentState("simple-large-markers", false);
+  const [simpleReducedMotion, setSimpleReducedMotion] = usePersistentState("simple-reduced-motion", typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const [simplePlace, setSimplePlace] = useState<SearchPlace | null>(null);
+  const [simpleSearch, setSimpleSearch] = useState("");
+  const [simpleError, setSimpleError] = useState("");
+  const [simpleFavorites, setSimpleFavorites] = usePersistentState<SearchPlace[]>("simple-favorites", []);
+  const [simplePrimaryFavoriteId, setSimplePrimaryFavoriteId] = usePersistentState<string | null>("simple-primary-favorite", null);
+  const primaryFavoriteInitialized = useRef(false);
+  const [accessibilityOpen, setAccessibilityOpen] = useState(false);
   const [basemap, setBasemap] = usePersistentState<Basemap>("basemap", "dark");
   const [paramKey, setParamKey] = usePersistentState<ParamKey>("parameter", "temp");
   const [stationsVisible, setStationsVisible] = usePersistentState<boolean>("stationsVisible", true);
@@ -223,6 +238,83 @@ export default function Home() {
     [all, networks, param.rain, marineView, showIspraBuoys, showRonBuoys],
   );
   const selected = all.find((s) => s.id === selectedId) ?? null;
+  const simpleSearchResults = useMemo(() => searchPlaces(simpleSearch, MUNICIPALITIES as Municipality[], all), [simpleSearch, all]);
+  const simpleNearby = useMemo(() => {
+    if (!simplePlace) return [];
+    const municipalityName = simplePlace.kind === "comune" ? simplePlace.name : "";
+    return all.filter((station) => station.temp != null && !station.rain_only && station.freshness !== "unavailable")
+      .map((station) => ({ station, distance: distanceKm(simplePlace.lat, simplePlace.lon, station.lat, station.lon),
+        sameTown: municipalityName !== "" && station.name.toLocaleLowerCase("it-IT").startsWith(municipalityName.toLocaleLowerCase("it-IT")) }))
+      .sort((a, b) => Number(b.sameTown) - Number(a.sameTown) || a.distance - b.distance || (a.station.age_min ?? Infinity) - (b.station.age_min ?? Infinity))
+      .slice(0, 5).map(({ station, distance }) => ({ station, distance }));
+  }, [simplePlace, all]);
+  const simpleSelectedPlace = simplePlace ?? (selected ? {
+    id: `station:${selected.id}`, name: selected.name, lat: selected.lat, lon: selected.lon,
+    kind: "centralina" as const, subtitle: "Centralina meteorologica", stationId: selected.id,
+  } : null);
+  const simpleCardStation = simpleSelectedPlace?.kind === "centralina"
+    ? all.find((station) => station.id === simpleSelectedPlace.stationId) ?? null
+    : simpleNearby[0] && simpleNearby[0].distance <= 20 ? simpleNearby[0].station : null;
+  const simpleCardDistance = simpleCardStation && simpleSelectedPlace?.kind === "comune"
+    ? distanceKm(simpleSelectedPlace.lat, simpleSelectedPlace.lon, simpleCardStation.lat, simpleCardStation.lon) : null;
+  const simpleCardNearby = simpleCardStation ? simpleNearby.filter((item) => item.station.id !== simpleCardStation.id) : simpleNearby;
+  const simpleCardTime = simpleCardStation?.last ? fmtTime(simpleCardStation.last) : "n.d.";
+  const chooseSimplePlace = useCallback((place: SearchPlace) => {
+    setSimplePlace(place); setSimpleError("");
+    const station = place.stationId ? all.find((item) => item.id === place.stationId) : all
+      .filter((item) => item.temp != null && !item.rain_only && item.freshness !== "unavailable")
+      .map((item) => ({ item, distance: distanceKm(place.lat, place.lon, item.lat, item.lon), sameTown: item.name.toLocaleLowerCase("it-IT").startsWith(place.name.toLocaleLowerCase("it-IT")) }))
+      .sort((a, b) => Number(b.sameTown) - Number(a.sameTown) || a.distance - b.distance || (a.item.age_min ?? Infinity) - (b.item.age_min ?? Infinity))
+      .find((item) => item.distance <= 20)?.item;
+    setSelectedId(station?.id ?? null);
+    setFlyTo({ lat: place.lat, lon: place.lon, seq: Date.now() });
+    if (!isDesktop) setSheet("none");
+  }, [all, isDesktop]);
+  useEffect(() => {
+    if (primaryFavoriteInitialized.current) return;
+    primaryFavoriteInitialized.current = true;
+    const primary = simpleFavorites.find((place) => place.id === simplePrimaryFavoriteId);
+    if (primary) chooseSimplePlace(primary);
+  }, [simpleFavorites, simplePrimaryFavoriteId, chooseSimplePlace]);
+  const useSimpleGeolocation = () => {
+    if (!navigator.geolocation) { setSimpleError("La posizione non è disponibile in questo browser."); return; }
+    setSimpleError("Ricerca della posizione in corso…");
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      const town = (MUNICIPALITIES as Municipality[]).map((item) => ({ item, distance: distanceKm(coords.latitude, coords.longitude, item.lat, item.lon) }))
+        .sort((a, b) => a.distance - b.distance)[0];
+      if (!town || town.distance > 45 || coords.latitude < 38.5 || coords.latitude > 41.7 || coords.longitude < 7.7 || coords.longitude > 10.1) {
+        setSimpleError("La posizione rilevata è fuori dalla Sardegna o troppo lontana da un comune catalogato."); return;
+      }
+      chooseSimplePlace({ id: `municipality:${town.item.code}`, name: town.item.name, lat: coords.latitude, lon: coords.longitude, kind: "comune", subtitle: `Posizione attuale · ${town.item.province}` });
+    }, () => setSimpleError("Posizione non disponibile. Puoi cercare il comune manualmente."), { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
+  };
+  const toggleSimpleFavorite = (place: SearchPlace) => {
+    const saved = simpleFavorites.some((item) => item.id === place.id);
+    setSimpleFavorites((current) => saved ? current.filter((item) => item.id !== place.id) : [...current, place]);
+    if (saved && simplePrimaryFavoriteId === place.id) setSimplePrimaryFavoriteId(null);
+  };
+  const setPrimarySimpleFavorite = (place: SearchPlace) => {
+    setSimpleFavorites((current) => current.some((item) => item.id === place.id) ? current : [...current, place]);
+    setSimplePrimaryFavoriteId(place.id);
+  };
+  const simpleFavoriteSummaries = useMemo(() => Object.fromEntries(simpleFavorites.map((place) => {
+    const candidate = place.stationId ? all.find((item) => item.id === place.stationId)
+      ? { item: all.find((item) => item.id === place.stationId)!, distance: 0 }
+      : undefined : all
+      .filter((item) => item.temp != null && !item.rain_only && item.freshness !== "unavailable")
+      .map((item) => ({ item, distance: distanceKm(place.lat, place.lon, item.lat, item.lon), sameTown: place.kind === "comune" && item.name.toLocaleLowerCase("it-IT").startsWith(place.name.toLocaleLowerCase("it-IT")) }))
+      .sort((a, b) => Number(b.sameTown) - Number(a.sameTown) || a.distance - b.distance || (a.item.age_min ?? Infinity) - (b.item.age_min ?? Infinity))
+      .find((item) => item.distance <= 20);
+    const station = candidate?.item;
+    return [place.id, station ? {
+      current: station.temp == null ? "n.d." : `${station.temp.toLocaleString("it-IT", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}°C`,
+      min: station.is_today && station.tmin != null ? `${station.tmin.toLocaleString("it-IT", { maximumFractionDigits: 1 })}°C` : "n.d.",
+      max: station.is_today && station.tmax != null ? `${station.tmax.toLocaleString("it-IT", { maximumFractionDigits: 1 })}°C` : "n.d.",
+      time: station.last ? `Osservazione delle ${fmtTime(station.last)}` : "Orario dell’osservazione non disponibile",
+      source: place.kind === "centralina" || candidate!.distance < 1 ? `Osservazione da ${station.name}`
+        : `Da ${station.name} · ${candidate!.distance.toLocaleString("it-IT", { maximumFractionDigits: 1 })} km`,
+    } : null] as const;
+  })), [simpleFavorites, all]);
 
   // ---- timeline state ----
   // The displayed image and point value must share the exact scan timestamp.
@@ -770,6 +862,9 @@ export default function Home() {
     { key: "model", label: "Modelli", icon: CloudSun, active: sheet === "models", run: () => openMobileCategory("models") },
     { key: "more", label: "Altro", icon: MoreHorizontal, active: sheet === "more", run: () => openMobileCategory("more") },
   ];
+  const simpleFocus = useMemo(() => experienceMode === "simple" && simpleSelectedPlace
+    ? { lat: simpleSelectedPlace.lat, lon: simpleSelectedPlace.lon, name: simpleSelectedPlace.name } : null,
+  [experienceMode, simpleSelectedPlace?.id, simpleSelectedPlace?.lat, simpleSelectedPlace?.lon, simpleSelectedPlace?.name]);
   const mapProps = {
     satelliteBounds: satProduct ? satDomainBounds ?? shownSat?.overlay.bounds ?? MEDITERRANEAN_BOUNDS : null,
     basemap, stations: visible, param, selectedId, onSelect: setSelectedId, radar: mapRadarLayer,
@@ -784,6 +879,8 @@ export default function Home() {
     alerts: alertsOn && !alertsQ.isError ? alertsQ.data?.warnings ?? null : null,
     strokes: lightningOn ? lightning.strokes : null, initialView: view, onViewChange: setView, onBounds: setBbox, flyTo, boundaries: boundariesOn,
     subregions: subregionsOn, municipalities: municipalOn, territoryGroups: territoriesOn ? territoryGroups : EMPTY_TERRITORY_GROUPS, marineVectors: visibleMarineVectors,
+    focusPlace: simpleFocus,
+    simpleMode: experienceMode === "simple", largeMarkers: simpleLargeMarkers,
     thermal:thermalLayer, thermalOpacity, showStations:stationsVisible && (!thermalEnabled||thermalDisplay!=="field"), onThermalPoint:setThermalPoint,
   };
   const legends = (
@@ -797,8 +894,26 @@ export default function Home() {
     </>
   );
 
+  const simpleStationParameters = (onSelected: () => void) => (
+    <div className="space-y-3" data-testid="simple-station-parameters">
+      <p className="text-sm text-slate-300">Scegli quale dato mostrare sulla mappa.</p>
+      <div className="grid grid-cols-2 gap-2">{PARAMS.map((item) => <button key={item.key} type="button" data-testid={`simple-param-${item.key}`} aria-pressed={paramKey === item.key} onClick={() => {
+        if (item.marine) {
+          const isIspraParameter = item.key === "water_temp_c" || item.key === "sea_level_m";
+          setShowIspraBuoys(isIspraParameter); setShowRonBuoys(!isIspraParameter);
+        } else { setShowIspraBuoys(false); setShowRonBuoys(false); }
+        setParamKey(item.key); onSelected();
+      }} className={cn("min-h-12 rounded-xl border px-3 text-left text-sm font-semibold", paramKey === item.key ? "border-sky-400 bg-sky-700 text-white" : "border-slate-600 bg-slate-900 text-slate-100")}>{item.label}</button>)}</div>
+      <div className="flex items-center justify-between rounded-xl border border-slate-700 bg-slate-900 px-3 py-2"><span className="text-sm">Mostra i valori delle centraline</span><button type="button" data-testid="simple-stations-visibility" aria-pressed={stationsVisible} onClick={() => setStationsVisible((value) => !value)} className="min-h-11 min-w-16 rounded-lg border border-slate-600 px-3 font-semibold">{stationsVisible ? "Sì" : "No"}</button></div>
+    </div>
+  );
+  const simpleProductControls = (category: Exclude<MobileCategory, "stations">, onProductSelected: () => void) => layerPanel(category, onProductSelected);
+  const simplePreferences = {
+    text: simpleTextSize, contrast: simpleHighContrast, markers: simpleLargeMarkers, reduceMotion: simpleReducedMotion,
+  };
+
   return (
-    <div data-testid="app-root" data-wall={wallOn ? "on" : "off"} className={cn("app-shell fixed inset-0 h-[100dvh] overflow-hidden bg-[#0B0F17]", wallOn && "wall")}>
+    <div data-testid="app-root" data-wall={wallOn ? "on" : "off"} data-experience-mode={experienceMode} className={cn("app-shell fixed inset-0 h-[100dvh] overflow-hidden bg-[#0B0F17]", wallOn && "wall", `accessibility-text-${simpleTextSize}`, simpleHighContrast && "accessibility-high-contrast", simpleLargeMarkers && "accessibility-large-markers", simpleReducedMotion && "accessibility-reduced-motion")}>
       {mode3d
         ? <Suspense fallback={<div className="fixed inset-0 grid place-items-center text-sm text-slate-300" role="status">Caricamento vista 3D…</div>}>
           <MapView3D key={`3d-${basemap}`} {...mapProps} onUnavailable={() => setMode3d(false)} />
@@ -834,7 +949,7 @@ export default function Home() {
       )}
 
       {/* ---------- top HUD ---------- */}
-      <header className="pointer-events-none fixed inset-x-2 top-[calc(env(safe-area-inset-top)+0.5rem)] z-30 flex flex-col gap-2 md:inset-x-4 md:top-3">
+      {experienceMode === "advanced" && <header className="pointer-events-none fixed inset-x-2 top-[calc(env(safe-area-inset-top)+0.5rem)] z-30 flex flex-col gap-2 md:inset-x-4 md:top-3">
         <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/90 px-2.5 py-2 shadow-2xl shadow-black/50 backdrop-blur-xl md:px-3">
           <div data-testid="app-header-brand" className="flex shrink-0 items-center gap-2 pr-1">
             <div className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-sky-500 to-cyan-700 font-heading text-sm font-bold text-white shadow-lg shadow-sky-900/50">SM</div>
@@ -854,6 +969,8 @@ export default function Home() {
           </div>
           {wallOn && <OpsClock />}
           <div className="flex shrink-0 items-center gap-1.5">
+            <button type="button" data-testid="advanced-accessibility-open" aria-label="Impostazioni di accessibilità" onClick={() => setAccessibilityOpen(true)} className="grid size-11 place-items-center rounded-lg border border-slate-600 bg-slate-950/70 text-slate-100 hover:border-sky-400"><Settings2 className="size-5" /></button>
+            <button type="button" data-testid="advanced-simple-toggle" onClick={() => { setExperienceMode("simple"); setSheet("none"); }} className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-slate-600 bg-slate-950/70 px-2 text-sm text-slate-100 hover:border-sky-400"><Accessibility className="size-4" /><span>Semplice</span></button>
             {isDesktop && (
               <button data-testid="wall-mode-toggle" aria-pressed={wallOn} onClick={toggleWall} title={wallOn ? "Esci dalla modalità sala" : "Modalità sala: schermo intero per monitor di sala operativa"}
                 className={cn("inline-flex h-8 items-center gap-1.5 rounded-lg border px-2 text-xs transition-colors",
@@ -883,10 +1000,22 @@ export default function Home() {
         <div className="flex flex-wrap items-center gap-2">
           <AlertBanner data={alertsQ.isError ? { source: "", feed_updated: null, generated_at: null, active_count: 0, upcoming_count: 0, max_level: 0, warnings: [], available: false } : alertsQ.data} />
         </div>
-      </header>
+      </header>}
+
+      <Sheet open={accessibilityOpen && experienceMode === "advanced"} onOpenChange={setAccessibilityOpen}>
+        <SheetContent side="bottom" data-testid="advanced-accessibility-sheet" showCloseButton={false} className="simple-sheet max-h-[84dvh] gap-0 overflow-y-auto rounded-t-2xl border-slate-700 bg-slate-950 p-4 pb-[env(safe-area-inset-bottom)] text-white md:inset-x-auto md:right-5 md:bottom-5 md:top-auto md:max-h-[80vh] md:w-[min(28rem,calc(100vw-2rem))] md:rounded-2xl">
+          <SheetHeader className="flex-row items-center justify-between p-0 pb-4"><SheetTitle className="text-lg text-white">Accessibilità</SheetTitle><button type="button" aria-label="Chiudi impostazioni" onClick={() => setAccessibilityOpen(false)} className="grid size-11 place-items-center rounded-xl border border-slate-700"><X className="size-5" /></button></SheetHeader>
+          <AccessibilitySettings preferences={simplePreferences} onChange={(name, value) => {
+            if (name === "text") setSimpleTextSize(value as "standard" | "large" | "xlarge");
+            if (name === "contrast") setSimpleHighContrast(Boolean(value));
+            if (name === "markers") setSimpleLargeMarkers(Boolean(value));
+            if (name === "reduceMotion") setSimpleReducedMotion(Boolean(value));
+          }} />
+        </SheetContent>
+      </Sheet>
 
       {/* ---------- desktop panels ---------- */}
-      {isDesktop && (
+      {experienceMode === "advanced" && isDesktop && (
         <>
           {wallOn && (
             <button data-testid="wall-layers-toggle" aria-pressed={wallLayers} onClick={() => setWallLayers(!wallLayers)}
@@ -909,7 +1038,7 @@ export default function Home() {
       )}
 
       {/* ---------- mobile ---------- */}
-      {!isDesktop && (
+      {!isDesktop && experienceMode === "advanced" && (
         <>
           <div className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-2 right-2 z-20 flex flex-col gap-2" data-testid="mobile-map-controls">
             {selected && <Suspense fallback={null}><StationCard station={selected} param={param} onClose={() => setSelectedId(null)} className="max-h-[45vh] overflow-y-auto" /></Suspense>}
@@ -979,6 +1108,39 @@ export default function Home() {
           </nav>
         </>
       )}
+
+      {experienceMode === "simple" && <SimpleExperience
+        results={simpleSearchResults}
+        favorites={simpleFavorites}
+        favoriteSummaries={simpleFavoriteSummaries}
+        primaryFavoriteId={simplePrimaryFavoriteId}
+        onSetPrimary={setPrimarySimpleFavorite}
+        onSearch={setSimpleSearch}
+        onPick={chooseSimplePlace}
+        onNearMe={useSimpleGeolocation}
+        onToggleFavorite={toggleSimpleFavorite}
+        onAdvanced={() => setExperienceMode("advanced")}
+        renderStationParameters={simpleStationParameters}
+        renderProductControls={simpleProductControls}
+        onPreferences={(name, value) => {
+          if (name === "text") setSimpleTextSize(value as "standard" | "large" | "xlarge");
+          if (name === "contrast") setSimpleHighContrast(Boolean(value));
+          if (name === "markers") setSimpleLargeMarkers(Boolean(value));
+          if (name === "reduceMotion") setSimpleReducedMotion(Boolean(value));
+        }}
+        preferences={simplePreferences}
+        onResetMap={() => mapControls.fitSardinia()}
+      >
+        <div className="pointer-events-none fixed inset-x-2 bottom-[calc(4.2rem+env(safe-area-inset-bottom))] z-20 mx-auto flex max-h-[43dvh] max-w-2xl flex-col gap-2 md:bottom-6 md:right-6 md:left-auto md:max-h-[48dvh] md:w-[min(34rem,calc(100vw-3rem))]">
+          {simpleSelectedPlace && <SimpleWeatherCard place={simpleSelectedPlace} station={simpleCardStation} distanceKm={simpleCardDistance} timeLabel={simpleCardTime}
+            favorite={simpleFavorites.some((item) => item.id === simpleSelectedPlace.id)} onFavorite={() => toggleSimpleFavorite(simpleSelectedPlace)}
+            onClose={() => { setSimplePlace(null); setSelectedId(null); }} nearby={simpleCardNearby} onPickStation={(station) => chooseSimplePlace({
+              id: `station:${station.id}`, name: station.name, lat: station.lat, lon: station.lon, kind: "centralina", subtitle: `Centralina · ${station.network}`, stationId: station.id,
+            })} />}
+          {timeline && <div className="pointer-events-auto">{timeline}</div>}
+          {simpleError && <div role="status" className="pointer-events-auto rounded-xl border border-amber-400 bg-slate-950 p-3 text-sm text-amber-100">{simpleError}</div>}
+        </div>
+      </SimpleExperience>}
 
       {/* zoom controls */}
       <div className={cn("fixed z-20 flex flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900/90 shadow-xl backdrop-blur-xl",

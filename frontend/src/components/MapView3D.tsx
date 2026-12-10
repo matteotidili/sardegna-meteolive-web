@@ -102,6 +102,9 @@ interface Props {
   onViewChange: (v: MapViewState) => void;
   onBounds: (b: [number, number, number, number]) => void;
   flyTo: { lat: number; lon: number; seq: number } | null;
+  focusPlace: { lat: number; lon: number; name: string } | null;
+  simpleMode: boolean;
+  largeMarkers: boolean;
   boundaries: boolean;
   subregions: boolean;
   municipalities: boolean;
@@ -159,6 +162,7 @@ export default function MapView3D(props: Props) {
           ...(b.labels ? { labels: { type: "raster" as const, tiles: tiles(b.labels), tileSize: 256, maxzoom: 19 } } : {}),
           terrain: { type: "raster-dem", url: "https://tiles.mapterhorn.com/tilejson.json" },
           stations: { type: "geojson", data: EMPTY, promoteId: "id" },
+          "simple-focus": { type: "geojson", data: EMPTY },
         },
         layers: [
           { id: "base", type: "raster", source: "base" },
@@ -254,9 +258,9 @@ export default function MapView3D(props: Props) {
       m.addLayer({ id: STATION_LAYER, type: "symbol", source: "stations",
         layout: {
           "icon-image": "station-badge", "icon-text-fit": "both", "icon-text-fit-padding": [6, 8, 6, 8],
-          "icon-size": 1,
+          "icon-size": ["case", ["boolean", ["get", "largeMarkers"], false], 1.65, ["boolean", ["get", "simpleMode"], false], 1.35, 1],
           "text-field": ["get", "text"], "text-font": ["Noto Sans Regular"],
-          "text-size": ["interpolate", ["linear"], ["zoom"], 2, 9.24, 6.99, 9.24, 7, 9.8, 8.99, 9.8, 9, 11.9, 18, 11.9],
+          "text-size": ["case", ["boolean", ["get", "largeMarkers"], false], 22, ["boolean", ["get", "simpleMode"], false], 18, ["interpolate", ["linear"], ["zoom"], 2, 9.24, 6.99, 9.24, 7, 9.8, 8.99, 9.8, 9, 11.9, 18, 11.9]],
           "text-allow-overlap": true, "text-ignore-placement": true,
           "icon-anchor": "center", "icon-pitch-alignment": "viewport", "icon-rotation-alignment": "viewport",
           "icon-allow-overlap": true, "icon-ignore-placement": true, "symbol-sort-key": ["get", "priority"],
@@ -265,8 +269,12 @@ export default function MapView3D(props: Props) {
           "icon-color": ["get", "color"], "icon-halo-color": ["case", ["boolean", ["get", "thermalLight"], false], "#64748b", "rgba(255,255,255,.82)"],
           "icon-halo-width": ["case", ["get", "selected"], 1.5, 0.65],
           "text-color": ["get", "textColor"], "text-halo-color": "rgba(0,0,0,.22)", "text-halo-width": 0.45,
+          "icon-opacity": ["case", ["boolean", ["get", "visible"], true], 1, 0], "text-opacity": ["case", ["boolean", ["get", "visible"], true], 1, 0],
         },
       });
+      m.addLayer({ id: "simple-focus-ring", type: "circle", source: "simple-focus", paint: { "circle-radius": 15, "circle-color": "rgba(14,165,233,.2)", "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+      m.addLayer({ id: "simple-focus-dot", type: "circle", source: "simple-focus", paint: { "circle-radius": 6, "circle-color": "#0284c7", "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+      m.addLayer({ id: "simple-focus-label", type: "symbol", source: "simple-focus", layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 14, "text-offset": [0, 1.8], "text-anchor": "top", "text-allow-overlap": true, "text-ignore-placement": true }, paint: { "text-color": "#fff", "text-halo-color": "#0b1724", "text-halo-width": 2 } });
       m.on("click", STATION_LAYER, (e) => {
         const id = String(e.features?.[0]?.properties?.id ?? "");
         if (id) cb.current.onSelect(id);
@@ -296,8 +304,9 @@ export default function MapView3D(props: Props) {
       cb.current.onBounds([r(bb.getNorth()), r(bb.getEast()), r(bb.getSouth()), r(bb.getWest())]);
       queueMarineVectors();
     };
-    m.on("moveend", emit);
+    m.on("moveend", () => { syncMarkers(); emit(); });
     m.on("zoomend", () => {
+      syncMarkers();
       syncStationDensity();
       syncSubLabels();
       const bb = m.getBounds(), r = (v: number) => Math.round(v * 10) / 10;
@@ -504,6 +513,17 @@ export default function MapView3D(props: Props) {
       .filter((x) => x.v !== null && x.f !== "unavailable")
       .sort((a, b) => (b.s.id === sel ? 1 : 0) - (a.s.id === sel ? 1 : 0) || FRESH_PRIORITY[a.f] - FRESH_PRIORITY[b.f] ||
         (NET_PRIORITY[a.s.network] ?? 9) - (NET_PRIORITY[b.s.network] ?? 9));
+    const visibleIds = new Set<string>();
+    if (!cb.current.simpleMode || m.getZoom() >= 9) items.forEach(({ s }) => visibleIds.add(s.id));
+    else {
+      const cell = m.getZoom() < 5.5 ? 105 : m.getZoom() < 7.5 ? 88 : 72;
+      const occupied = new Set<string>();
+      for (const { s } of items) {
+        const point = m.project([s.lon, s.lat]);
+        const key = `${Math.floor(point.x / cell)}:${Math.floor(point.y / cell)}`;
+        if (s.id === sel || !occupied.has(key)) { visibleIds.add(s.id); occupied.add(key); }
+      }
+    }
     const source = m.getSource("stations") as maplibregl.GeoJSONSource | undefined;
     if (!source) return;
     const active = new Set(items.map(({ s }) => s.id));
@@ -530,12 +550,13 @@ export default function MapView3D(props: Props) {
       const badgeColor = thermal && f === "fresh" && v !== null ? color : mixColor(muted, "#111827", 0.91);
       const textColor = stationMarkerTextColor(thermal ? badgeColor : color);
       const thermalLight = thermal && v !== null && v >= 40;
-      const signature = `${text}|${badgeColor}|${textColor}|${f}|${selected}|${thermalLight}`;
+      const visible = visibleIds.has(s.id);
+      const signature = `${text}|${badgeColor}|${textColor}|${f}|${selected}|${thermalLight}|${cb.current.simpleMode}|${cb.current.largeMarkers}|${visible}`;
       if (!current) {
         add.push({
           type: "Feature", id: s.id,
           geometry: { type: "Point", coordinates: [s.lon, s.lat] },
-          properties: { id: s.id, text, color: badgeColor, textColor, thermalLight, selected, priority: selected ? 1 : 0 },
+          properties: { id: s.id, text, color: badgeColor, textColor, thermalLight, selected, priority: selected ? 1 : 0, simpleMode: cb.current.simpleMode, largeMarkers: cb.current.largeMarkers, visible },
         });
         markersRef.current.set(s.id, { signature, selected, lat: s.lat, lon: s.lon });
         return;
@@ -547,7 +568,7 @@ export default function MapView3D(props: Props) {
       }
       if (current.signature !== signature) {
         current.signature = signature;
-        changes.push({ key: "text", value: text }, { key: "color", value: badgeColor }, { key: "textColor", value: textColor }, { key: "thermalLight", value: thermalLight });
+        changes.push({ key: "text", value: text }, { key: "color", value: badgeColor }, { key: "textColor", value: textColor }, { key: "thermalLight", value: thermalLight }, { key: "simpleMode", value: cb.current.simpleMode }, { key: "largeMarkers", value: cb.current.largeMarkers }, { key: "visible", value: visible });
       }
       if (geometryChanged) {
         current.lat = s.lat;
@@ -573,6 +594,8 @@ export default function MapView3D(props: Props) {
     container.classList.toggle("stations-compact", map.getZoom() < 7);
     container.classList.toggle("stations-medium", map.getZoom() >= 7 && map.getZoom() < 9);
     container.classList.toggle("stations-detailed", map.getZoom() >= 9);
+    container.classList.toggle("simple-map-mode", cb.current.simpleMode);
+    container.classList.toggle("simple-map-large-markers", cb.current.largeMarkers);
   }
 
   function syncOverlay() {
@@ -789,7 +812,7 @@ export default function MapView3D(props: Props) {
     });
   }
 
-  useEffect(syncMarkers, [props.stations, props.param, props.selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(syncMarkers, [props.stations, props.param, props.selectedId, props.simpleMode, props.largeMarkers]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(syncOverlay, [props.overlay?.url, props.overlay?.group, props.overlay?.bounds.flat().join(","), props.overlay?.warp]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(syncSatelliteDetail, [props.overlay?.detail?.url, props.overlay?.detail?.bounds.flat().join(","), props.overlay?.group]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(syncMarineVectors, [props.marineVectors]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -817,6 +840,21 @@ export default function MapView3D(props: Props) {
     const go = () => m.flyTo({ center: [props.flyTo!.lon, props.flyTo!.lat], zoom: Math.max(m.getZoom(), 9) });
     if (readyRef.current) go(); else m.once("load", go);
   }, [props.flyTo]);
+
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!m) return;
+    const update = () => {
+      const source = m.getSource("simple-focus") as maplibregl.GeoJSONSource | undefined;
+      if (!source) return;
+      source.setData(props.focusPlace ? {
+        type: "FeatureCollection",
+        features: [{ type: "Feature", geometry: { type: "Point", coordinates: [props.focusPlace.lon, props.focusPlace.lat] }, properties: { name: props.focusPlace.name } }],
+      } : EMPTY);
+    };
+    if (readyRef.current) update(); else m.once("load", update);
+    return () => { m.off("load", update); };
+  }, [props.focusPlace]);
 
   return (
     <div className="absolute inset-0 z-0">
