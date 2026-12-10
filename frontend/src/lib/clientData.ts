@@ -474,6 +474,7 @@ export async function getAromePointValue(
   key: string, label: string, unit: string, stops: [number, number[]][], maskUrl?: string, leadHours?: number,
 ): Promise<PointValue> {
   let value: number | null = null;
+  let directionDeg: number | null = null;
   let decimals = 1;
   let method = "dato numerico originale non disponibile";
   const catalog = await forecastJson("forecast-complete.json");
@@ -487,7 +488,19 @@ export async function getAromePointValue(
       method = `cella nativa AROME 0,01° · quantizzazione ±${numeric.max_quantization_error} ${unit}`;
     } catch { method = "dato numerico originale temporaneamente non raggiungibile"; }
   }
-  return { key, label, unit, value: value === null ? null : Number(value.toFixed(decimals)), direction_deg: null, method };
+  if (key === "wind10" && Number.isFinite(leadHours)) {
+    const direction = (catalog.numeric_fields as Record<string, AromeNumericField> | undefined)?.winddir10;
+    if (direction) {
+      try { directionDeg = await sampleNumericPoint(proxiedNumericField(direction, proxyBase), lon, lat, leadHours!); }
+      catch { /* leave direction unavailable if its numeric shard is missing */ }
+    }
+  }
+  return { key, label, unit, value: value === null ? null : Number(value.toFixed(decimals)), direction_deg: directionDeg, method };
+}
+
+export async function getAromeCloudLayerPointValues(lat: number, lon: number, bounds: [number, number][], leadHours: number) {
+  const defs = [["cloud_low", "Nuvolosità bassa"], ["cloud_mid", "Nuvolosità media"], ["cloud_high", "Nuvolosità alta"]] as const;
+  return Promise.all(defs.map(([key, label]) => getAromePointValue(lat, lon, "", bounds, key, label, "%", [], undefined, leadHours)));
 }
 
 type NumericTileEntry = { x: number; y: number; width: number; height: number; offset: number; compressed_bytes: number };
