@@ -717,8 +717,9 @@ export default function Home() {
     };
   }, [aromePoint, anim, aromeUrl, readyKey, arome, aromeParam, aromePointStops, aromePointHasPalette, aromeMeta, aromeFrames, lIdx]);
   const aromePointQ = useAromePoint(aromePointRequest);
-  const aromeOverlayDisplayed = anim === "arome" && !!aromeUrl && readyKey === `overlay:${aromeUrl}`;
-  const aromeLegend = aromeOverlayDisplayed && arome
+  // The selected manifest palette is the legend for the selected AROME layer
+  // while its frame loads too; don't leave the unrelated station legend there.
+  const aromeLegend = anim === "arome" && !!aromeUrl && !!arome && !!aromeMeta
     ? <AromeLegend meta={aromeMeta} isPrecip={aromeParam === AROME_PRECIP_KEY} paletteVersion={arome.palette_version} />
     : null;
   const satelliteLegend = useMemo<React.ReactNode>(() => {
@@ -926,10 +927,7 @@ export default function Home() {
   const legends = (
     <>
       {thermalLayer && thermalEnabled && thermalDisplay !== "stations" && <div className="mb-1"><ThermalMapLegend title={thermalVariable==="temp"?"Temperatura interpolata":thermalVariable==="tmin"?"Minima giornaliera interpolata":"Massima giornaliera interpolata"} /></div>}
-      {anim === "arome" ? <>
-        {aromeLegend}
-        {experienceMode !== "simple" && stationsLayerVisible && <StationLegend param={param} showHistoricDay={param.key === "rain_today" && visible.some((station) => stationParameterLabel(station, param) !== param.label)} />}
-      </> : stationsLayerVisible && <StationLegend param={param} showHistoricDay={param.key === "rain_today" && visible.some((station) => stationParameterLabel(station, param) !== param.label)} />}
+      {anim === "arome" ? aromeLegend : stationsLayerVisible && <StationLegend param={param} showHistoricDay={param.key === "rain_today" && visible.some((station) => stationParameterLabel(station, param) !== param.label)} />}
       {hydrometersOn && <HydroLegend count={hydrometersQ.data?.length ?? 0} />}
       {accumulationLayer && <DpcAccumulationLegend product={accumulationLayer.product} time={accumulationLayer.time} />}
       {liveWindOn && !mode3d && <LiveWindLegend time={liveWindQ.isError ? "non disponibile" : liveWindTime} />}
