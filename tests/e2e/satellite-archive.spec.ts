@@ -19,6 +19,45 @@ test.use({ ...(process.env.METEOLIVE_TEST_URL ? { baseURL: process.env.METEOLIVE
   args: ["--enable-webgl", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
 } });
 
+test("shows the last archived satellite sequence with its real age when the Worker catalogue is unavailable", async ({ page }) => {
+  test.setTimeout(60_000);
+  const frame = new Date(Date.now() - 45 * 60_000).toISOString();
+  const product = {
+    product: "ir105", label: "MTG Infrarosso HD", layer: "mtg_fd:ir105_hrfi", attribution: "© EUMETSAT · MTG FCI HRFI IR10.5 µm",
+    format: "image/jpeg", step_minutes: 10, wms_url: "https://view.eumetsat.int/geoserver/mtg_fd/ir105_hrfi/ows",
+    bounds: [[29.5, -8], [48.2, 37.5]], frames: [frame], latest: frame, latestAgeMinutes: 45, daytime_only: false,
+  };
+  let sourceRestored = false;
+  await page.route("https://sardegna-meteolive-arome.matteotidili.workers.dev/satellite-manifest", (route) =>
+    sourceRestored ? route.fulfill({ json: { generatedAt: new Date().toISOString(), archiveWindowHours: 4, products: [product] } })
+      : route.fulfill({ status: 503, body: "temporary archive listing failure" }));
+  await page.route("https://sardegna-meteolive-arome.matteotidili.workers.dev/satellite-frame/**", (route) =>
+    route.fulfill({ contentType: "image/png", body: PNG }));
+  await page.route("https://raw.githubusercontent.com/matteotidili/sardegna-meteolive-data/**",
+    (route) => route.fulfill({ json: { stations: [], warnings: [] } }));
+  await mockBasemap(page);
+  await page.clock.install();
+  await page.addInitScript((cached) => {
+    localStorage.setItem("smm2:experience-mode", JSON.stringify("simple"));
+    localStorage.setItem("smm2:anim", JSON.stringify("sat-ir105"));
+    localStorage.setItem("sardegna-meteolive:satellite-manifest:v1", JSON.stringify({ products: [cached] }));
+  }, product);
+  await page.goto("./", { waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("app-root")).toHaveAttribute("data-experience-mode", "simple");
+  await expect(page.getByTestId("timeline-current-label")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("timeline-note")).toContainText("Catalogo non raggiungibile · visualizzo l'archivio in cache");
+  await expect(page.getByTestId("timeline-note")).toContainText("ritardo 45 min");
+  await expect.poll(async () => page.locator("img.leaflet-image-layer").count()).toBeGreaterThan(0);
+  const image = page.locator("img.leaflet-image-layer").last();
+  await expect(image).toHaveAttribute("src", /^blob:/);
+  await expect.poll(async () => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  expect(new Date(frame).getTime()).toBeLessThan(Date.now());
+
+  sourceRestored = true;
+  await page.clock.fastForward(5 * 60_000);
+  await expect(page.getByTestId("timeline-note")).not.toContainText("Catalogo non raggiungibile", { timeout: 15_000 });
+});
+
 test("holds the visible frame, cancels a rapid scrub and reuses previous frames at original map dimensions", async ({ page }, testInfo) => {
   const starts: URL[] = [];
   const errors: string[] = [];

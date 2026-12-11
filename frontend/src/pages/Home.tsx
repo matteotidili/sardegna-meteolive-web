@@ -737,9 +737,19 @@ export default function Home() {
       ["#71ff28", "Neve e ghiaccio al suolo"],
     ].map(([color, text]) => <div key={text} className="flex items-center gap-1"><span className="h-3 w-3 shrink-0 rounded" style={{ backgroundColor: color }} />{text}</div>)}</div><p>Colori indicativi · prodotto diurno.</p><a href="https://user.eumetsat.int/s3/eup-strapi-media/QG_Cloud_Type_RGB_ab06957dd1.pdf" target="_blank" rel="noreferrer">Guida EUMETSAT / EUMeTrain</a></details>;
   }, [satProduct]);
-  const satelliteNote = useMemo(() => timelineSat
-    ? `${timelineSat.attribution} · Mediterraneo · passo ${timelineSat.step_minutes} min.${timelineSat.daytime_only ? " Prodotto diurno: di notte l'immagine è scura." : ""}`
-    : "", [timelineSat?.attribution, timelineSat?.step_minutes, timelineSat?.daytime_only]);
+  const satelliteNote = useMemo(() => {
+    if (!timelineSat) return "";
+    const latestMs = timelineSat.latest ? Date.parse(timelineSat.latest) : NaN;
+    const ageMinutes = Number.isFinite(latestMs) ? Math.max(0, Math.floor((Date.now() - latestMs) / 60_000)) : null;
+    const latestUtc = Number.isFinite(latestMs) ? new Intl.DateTimeFormat("it-IT", {
+      timeZone: "UTC", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+    }).format(new Date(latestMs)) : null;
+    const delay = ageMinutes !== null && ageMinutes >= 20
+      ? ` · ritardo ${ageMinutes >= 60 ? `${Math.floor(ageMinutes / 60)} h ${ageMinutes % 60} min` : `${ageMinutes} min`}` : "";
+    const freshness = latestUtc ? `Ultimo frame archiviato ${latestUtc} UTC${delay}. ` : "";
+    const retained = timelineSat.catalogRetained ? "Catalogo non raggiungibile · visualizzo l'archivio in cache. " : "";
+    return `${freshness}${retained}${timelineSat.attribution} · Mediterraneo · passo ${timelineSat.step_minutes} min.${timelineSat.daytime_only ? " Prodotto diurno: di notte l'immagine è scura." : ""}`;
+  }, [timelineSat?.attribution, timelineSat?.step_minutes, timelineSat?.latest, timelineSat?.catalogRetained, timelineSat?.daytime_only]);
   const satelliteStatus = satProduct && (satQ.isError || frameFailed || satellitePlaybackError) ? "Fonte satellitare temporaneamente non disponibile" : undefined;
   const timeline = marineOn ? marine && marineUrl ? (
     <TimelinePlayer
@@ -789,7 +799,7 @@ export default function Home() {
     />
   ) : satProduct && (satQ.isError || satQ.isLoading) ? (
     <div className="pointer-events-auto rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-xs text-slate-300" data-testid="satellite-status">
-      {satQ.isLoading ? "Verifica dei frame EUMETSAT disponibili…" : "EUMETSAT: catalogo al momento indisponibile."}
+      {satQ.isLoading ? "Verifica dei frame EUMETSAT disponibili…" : "Archivio satellitare indisponibile: nessun fotogramma archiviato consultabile."}
       {shownSat && <div>In vista {shownSat.label} · {fmtTime(shownSat.time)}</div>}
     </div>
   ) : radarProduct ? (

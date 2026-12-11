@@ -25,7 +25,7 @@ function manifests(run: string) {
   };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 it("combines new station history with earlier rain and retains good series through a malformed response", async () => {
   const minute = Math.floor(Date.now() / 60000);
@@ -48,10 +48,11 @@ it("combines new station history with earlier rain and retains good series throu
 });
 
 it("loads the six timelines from the archived manifest without browser-side EUMETSAT catalog requests", async () => {
+  const recent = new Date(Date.now() - 10 * 60_000).toISOString();
   const products = ["ir105", "vis06", "sandwich", "rdt", "geocolour", "cloudtype"].map((product) => ({
     product, label: product, layer: product, attribution: "EUMETSAT", format: "image/png", step_minutes: 10,
     wms_url: "https://view.eumetsat.int/geoserver/wms", bounds: [[29.5, -8], [48.2, 37.5]],
-    frames: ["2026-12-10T09:00:00.000Z"], latest: "2026-12-10T09:00:00.000Z", daytime_only: false,
+    frames: [recent], latest: recent, daytime_only: false,
     ...(product === "sandwich" ? { sandwich_visible: { wms_url: "https://view.eumetsat.int/geoserver/wms", layer: "mtg_fd:vis06_hrfi", format: "image/jpeg" } } : {}),
   }));
   const fetcher = vi.fn(async (_url: string) => Response.json({ products }));
@@ -61,6 +62,37 @@ it("loads the six timelines from the archived manifest without browser-side EUME
   expect(String(fetcher.mock.calls[0][0])).toBe("https://sardegna-meteolive-arome.matteotidili.workers.dev/satellite-manifest");
   expect(catalogs.map(({ product }) => product)).toEqual(["ir105", "vis06", "sandwich", "rdt", "geocolour", "cloudtype"]);
   expect(catalogs.every(({ frames }) => frames.length === 1)).toBe(true);
+});
+
+it("keeps the last validated satellite frames when the Worker returns an empty manifest or is offline", async () => {
+  const now = Date.now();
+  const product = {
+    product: "ir105", label: "MTG Infrarosso HD", layer: "mtg_fd:ir105_hrfi", attribution: "EUMETSAT",
+    format: "image/jpeg", step_minutes: 10, wms_url: "https://view.eumetsat.int/geoserver/mtg_fd/ir105_hrfi/ows",
+    bounds: [[29.5, -8], [48.2, 37.5]], frames: [new Date(now - 12 * 60_000).toISOString()],
+    latest: new Date(now - 12 * 60_000).toISOString(), daytime_only: false,
+  };
+  const values = new Map<string, string>([["sardegna-meteolive:satellite-manifest:v1", JSON.stringify({ products: [product] })]]);
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+  });
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json({ generatedAt: new Date(now).toISOString(), products: [{ ...product, frames: [], latest: null }] }))
+    .mockResolvedValueOnce(new Response("offline", { status: 503 }));
+  vi.stubGlobal("fetch", fetcher);
+  vi.spyOn(Date, "now").mockReturnValue(now + 31_000);
+
+  const emptyFallback = await getSatellite("ir105");
+  expect(emptyFallback.frames).toEqual(product.frames);
+  expect(emptyFallback.catalogRetained).toBe(true);
+  expect(emptyFallback.latestAgeMinutes).toBe(12);
+
+  vi.spyOn(Date, "now").mockReturnValue(now + 62_000);
+  const outageFallback = await getSatellite("ir105");
+  expect(outageFallback.frames).toEqual(product.frames);
+  expect(outageFallback.catalogRetained).toBe(true);
+  expect(fetcher).toHaveBeenCalledTimes(2);
 });
 
 it("rejects retired satellite products without requesting EUMETSAT metadata", async () => {

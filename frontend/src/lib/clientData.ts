@@ -824,7 +824,37 @@ export function satelliteTimes(text: string, retentionMinutes: number, _stepMinu
 }
 
 const SATELLITE_MANIFEST_URL = "https://sardegna-meteolive-arome.matteotidili.workers.dev/satellite-manifest";
+const SATELLITE_MANIFEST_STORAGE_KEY = "sardegna-meteolive:satellite-manifest:v1";
+// The Worker stores each complete frame package for four hours. Keep a small
+// margin because the KV TTL starts when the package is written, not at frame time.
+const SATELLITE_ARCHIVE_MAX_AGE_MS = 3 * 60 * 60_000 + 55 * 60_000;
 let satelliteManifestCache: { expiresAt: number; promise: Promise<SatelliteFrames[]> } | null = null;
+
+function parseSatelliteProducts(value: unknown, retained: boolean): SatelliteFrames[] | null {
+  if (!value || typeof value !== "object" || !Array.isArray((value as { products?: unknown }).products)) return null;
+  const now = Date.now();
+  const products = ((value as { products: unknown[] }).products).flatMap((raw) => {
+    if (!raw || typeof raw !== "object") return [];
+    const item = raw as SatelliteFrames;
+    if (typeof item.product !== "string" || !Array.isArray(item.frames)) return [];
+    const frames = item.frames.filter((frame): frame is string => {
+      if (typeof frame !== "string") return false;
+      const at = Date.parse(frame);
+      return Number.isFinite(at) && at <= now + 5 * 60_000 && now - at <= SATELLITE_ARCHIVE_MAX_AGE_MS;
+    }).sort((a, b) => Date.parse(a) - Date.parse(b));
+    if (!frames.length) return [];
+    const latest = frames.at(-1)!;
+    return [{ ...item, frames, latest, latestAgeMinutes: Math.max(0, Math.floor((now - Date.parse(latest)) / 60_000)), catalogRetained: retained }];
+  });
+  return products.length ? products : null;
+}
+
+function readRetainedSatelliteManifest(): SatelliteFrames[] | null {
+  try {
+    const stored = localStorage.getItem(SATELLITE_MANIFEST_STORAGE_KEY);
+    return stored ? parseSatelliteProducts(JSON.parse(stored), true) : null;
+  } catch { return null; }
+}
 
 async function getSatelliteManifest(signal?: AbortSignal): Promise<SatelliteFrames[]> {
   if (satelliteManifestCache && satelliteManifestCache.expiresAt > Date.now()) return satelliteManifestCache.promise;
@@ -832,8 +862,23 @@ async function getSatelliteManifest(signal?: AbortSignal): Promise<SatelliteFram
     .then(async (response) => {
       if (!response.ok) throw new Error(`Archivio satellitare HTTP ${response.status}`);
       const body = await response.json() as { products?: SatelliteFrames[] };
-      if (!Array.isArray(body.products)) throw new Error("Manifest satellitare non valido");
-      return body.products;
+      const fresh = parseSatelliteProducts(body, false);
+      const retained = readRetainedSatelliteManifest() ?? [];
+      const retainedByProduct = new Map(retained.map((item) => [item.product, item]));
+      const available = (Array.isArray(body.products) ? body.products : []).map((item) =>
+        parseSatelliteProducts({ products: [item] }, false)?.[0] ?? retainedByProduct.get(item.product) ?? null)
+        .filter((item): item is SatelliteFrames => item !== null);
+      const products = available.length ? available : fresh ?? retained;
+      if (!products.length) throw new Error("Nessun fotogramma satellitare integro nell'archivio");
+      // Persist only a validated catalogue. Empty or malformed responses must
+      // never replace the last usable snapshot (notably during a source outage).
+      try { localStorage.setItem(SATELLITE_MANIFEST_STORAGE_KEY, JSON.stringify({ products })); } catch { /* storage may be disabled */ }
+      return products;
+    })
+    .catch((error) => {
+      const retained = readRetainedSatelliteManifest();
+      if (retained?.length) return retained;
+      throw error;
     });
   satelliteManifestCache = { expiresAt: Date.now() + 30_000, promise };
   try { return await promise; }

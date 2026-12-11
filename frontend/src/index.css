@@ -189,7 +189,7 @@ input[type="range"].meteo-range::-moz-range-thumb {
   overflow: auto; border: 1px solid #334155; border-radius: .75rem; background: #0f172a; padding: .5rem;
   box-shadow: 0 16px 36px #0009;
 }
-.satellite-timeline-note { height: 14px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.satellite-timeline-note { max-height: 28px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
 
 /* Historic subregions labels (original style) */
 .subregions-label {
