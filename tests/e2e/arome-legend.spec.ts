@@ -61,6 +61,8 @@ test("keeps all 19 AROME legends visible and matched to the published run in all
         ? /\/data\/arome\/(?:runs\/.*\/)?precip_h\d{2}\.png/
         : new RegExp(`/data/arome/(?:runs/.*/)?products/${manifestKey}/h\\d{2}\\.webp`);
       const rasterRequest = page.waitForRequest((request) => rasterUrl.test(request.url()), { timeout: 60_000 });
+      const optionGroup = option.locator("xpath=ancestor::details[1]");
+      if (await optionGroup.getAttribute("open") === null) await optionGroup.locator("summary").click();
       await option.click();
       if (mode === "simple") {
         // Selecting a product closes the simple-mode sheet; wait for its exit
@@ -98,5 +100,83 @@ test("keeps all 19 AROME legends visible and matched to the published run in all
     }
 
     expect(seenRasterUrls.some((url) => url.includes("/data/arome/"))).toBe(true);
+  }
+});
+
+test("mobile category buttons open their contextual panels and expose each product family", async ({ page }) => {
+  test.skip(test.info().project.name !== "mobile", "Mobile navigation check");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    localStorage.clear();
+    localStorage.setItem("smm2:experience-mode", JSON.stringify("advanced"));
+    localStorage.setItem("smm2:active-layer", JSON.stringify("none"));
+  });
+  await page.goto("./", { waitUntil: "domcontentloaded" });
+  await expect(page.getByTestId("app-root")).toHaveAttribute("data-experience-mode", "advanced", { timeout: 30_000 });
+  const categories = [
+    { nav: "stations", category: "stations" },
+    { nav: "thermal", category: "maps" },
+    { nav: "radar", category: "radar" },
+    { nav: "satellite", category: "satellite" },
+    { nav: "model", category: "models" },
+    { nav: "more", category: "more" },
+  ];
+  for (const { nav, category } of categories) {
+    await page.getByTestId(`mobile-nav-${nav}`).click();
+    const sheet = page.getByTestId("mobile-bottom-sheet");
+    await expect(sheet).toBeVisible();
+    await expect(sheet).toHaveAttribute("data-category", category);
+    if (category === "stations") {
+      await expect(page.getByTestId("mobile-station-param-temp")).toBeVisible();
+      await expect(page.getByTestId("network-toggle-all")).toBeVisible();
+      await expect(page.getByPlaceholder("Cerca località o rete…")).toBeVisible();
+      const network = page.locator('[data-testid^="network-filter-"]').first();
+      await network.click();
+      await expect(sheet).toBeVisible();
+      await expect(page.getByTestId("mobile-station-param-temp")).toBeVisible();
+    }
+    if (category === "maps") {
+      await expect(page.getByTestId("layer-toggle-thermal-analysis")).toBeVisible();
+      await page.getByTestId("layer-toggle-thermal-analysis").click();
+      await expect(sheet).toBeHidden();
+      await page.getByTestId("mobile-nav-thermal").click();
+      await expect(page.getByTestId("thermal-controls")).toBeVisible();
+      for (const label of ["Attuale", "Minima", "Massima"]) await expect(page.getByRole("button", { name: label })).toBeVisible();
+      await page.getByTestId("layer-toggle-thermal-analysis").click();
+      await expect(sheet).toBeHidden();
+      await page.getByTestId("mobile-nav-thermal").click();
+    }
+    if (category === "radar") {
+      await expect(page.getByTestId("layer-toggle-radar-vmi")).toBeVisible();
+      await expect(page.getByTestId("layer-toggle-radar-opera")).toBeVisible();
+      for (const code of ["srt1", "cum3", "cum6", "cum12", "cum24"]) await expect(page.getByTestId(`dpc-accumulation-${code}`)).toBeVisible();
+    }
+    if (category === "satellite") {
+      for (const product of ["vis06", "ir105", "sandwich", "truecolour", "cloudtype", "rdt"]) await expect(page.getByTestId(`layer-toggle-sat-${product}`)).toBeVisible();
+      await page.getByTestId("layer-toggle-sat-vis06").click();
+      await expect(sheet).toBeHidden();
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("smm2:active-layer") ?? "null"))).toBe("sat-vis06");
+      await page.getByTestId("mobile-nav-satellite").click();
+      await expect(page.getByTestId("layer-toggle-sat-vis06")).toHaveAttribute("aria-pressed", "true");
+      await page.getByTestId("satellite-layer-off").click();
+      await expect(sheet).toBeHidden();
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("smm2:active-layer") ?? "null"))).toBe("none");
+      await page.getByTestId("mobile-nav-satellite").click();
+    }
+    if (category === "models") {
+      await expect(page.getByTestId("layer-toggle-arome")).toBeVisible();
+      await page.getByTestId("layer-toggle-arome").click();
+      await expect(sheet).toBeHidden();
+      await page.getByTestId("mobile-nav-model").click();
+      await expect(page.getByTestId("arome-parameter-list")).toBeVisible();
+      await expect(page.locator('[data-testid^="arome-param-option-"]')).toHaveCount(19, { timeout: 60_000 });
+    }
+    if (category === "more") {
+      await expect(page.getByTestId("layer-toggle-webcams")).toBeVisible();
+      await expect(page.getByTestId("layer-toggle-lightning")).toBeVisible();
+      await expect(page.getByTestId("layer-toggle-boundaries")).toBeVisible();
+    }
+    await page.getByRole("button", { name: "Chiudi pannello" }).click();
+    await expect(sheet).toBeHidden();
   }
 });

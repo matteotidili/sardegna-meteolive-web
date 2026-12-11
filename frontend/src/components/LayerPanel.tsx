@@ -115,6 +115,24 @@ export default function LayerPanel(p: Props) {
     key: x.key === "rain_1h" ? AROME_PRECIP_KEY : x.key,
     label: labelOf(x.key), unit: x.unit,
   }));
+  const aromeGroups: Array<{ key: string; label: string; matches: (key: string, label: string) => boolean }> = [
+    { key: "levels", label: "Livelli isobarici", matches: (key: string, label: string) => /(?:^|[_\s-])(?:1000|925|850|700|500|400|300|250|200)(?:\s*hpa|\s*mb)?(?:$|[_\s-])/i.test(`${key} ${label}`) },
+    { key: "temperature", label: "Temperatura", matches: (key: string, label: string) => /temp|t2m|tmin|tmax|windchill|humidex|dew|rugiada/i.test(`${key} ${label}`) },
+    { key: "precipitation", label: "Precipitazioni", matches: (key: string, label: string) => /rain|precip|snow|frozen|neve|pioggia/i.test(`${key} ${label}`) },
+    { key: "wind", label: "Vento e raffiche", matches: (key: string, label: string) => /wind|gust|vento|raffica/i.test(`${key} ${label}`) },
+    { key: "humidity", label: "Umidità", matches: (key: string, label: string) => /humid|rh2m|umid/i.test(`${key} ${label}`) },
+    { key: "pressure", label: "Pressione", matches: (key: string, label: string) => /pressure|press|msl|pression/i.test(`${key} ${label}`) },
+    { key: "clouds", label: "Nuvolosità", matches: (key: string, label: string) => /cloud|nuvol|sim[_ -]?ir/i.test(`${key} ${label}`) },
+    { key: "instability", label: "Instabilità atmosferica", matches: (key: string, label: string) => /cape|cin|instabil/i.test(`${key} ${label}`) },
+  ];
+  const groupedAromeOptions: Array<{ key: string; label: string; options: typeof aromeOptions }> = aromeGroups.map((group) => ({
+    ...group,
+    options: aromeOptions.filter((option) => group.matches(option.key, option.label)),
+  })).filter((group) => group.options.length > 0);
+  const classifiedAromeKeys = new Set(groupedAromeOptions.flatMap((group) => group.options.map((option) => option.key)));
+  const otherAromeOptions = aromeOptions.filter((option) => !classifiedAromeKeys.has(option.key));
+  if (otherAromeOptions.length) groupedAromeOptions.push({ key: "other", label: "Altri parametri", options: otherAromeOptions });
+  const selectedAromeGroup = groupedAromeOptions.find((group) => group.options.some((option) => option.key === p.aromeParam))?.key;
   const toggleAnim = (a: AnimLayer) => p.setAnim(p.anim === a ? "none" : a);
 
   // Opacity: local state while dragging, committed on release (no re-render storm on mobile)
@@ -197,12 +215,19 @@ export default function LayerPanel(p: Props) {
           </div>
           <div className="space-y-1">
             <div className="text-[9px] font-semibold uppercase tracking-[0.14em] text-slate-500">Parametro · {aromeOptions.length} prodotti</div>
-            <div data-testid="arome-parameter-list" role="listbox" aria-label="Parametri AROME HD" className="thin-scroll max-h-[42dvh] space-y-1 overflow-y-auto overscroll-contain pr-1">
-              {aromeOptions.map((x) => <button key={x.key} type="button" role="option" aria-selected={p.aromeParam === x.key}
-                data-testid={`arome-param-option-${x.key}`} onClick={() => { p.setAromeParam(x.key); p.onProductSelected?.(); }}
-                className={cn("flex min-h-10 w-full items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors", p.aromeParam === x.key ? "border-sky-500 bg-sky-500/15 text-sky-100" : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-600 hover:bg-slate-800/70")}>
-                <span className="min-w-0 truncate">{x.label}</span><span className="shrink-0 text-[10px] text-slate-400">{x.unit}</span>
-              </button>)}
+            <div data-testid="arome-parameter-list" aria-label="Parametri AROME HD" className="thin-scroll max-h-[42dvh] space-y-1 overflow-y-auto overscroll-contain pr-1">
+              {groupedAromeOptions.map((group) => <details key={group.key} data-testid={`arome-parameter-group-${group.key}`} open={group.key === selectedAromeGroup} className="rounded-lg border border-slate-800 bg-slate-950/35">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-2.5 text-xs font-medium text-slate-200 [&::-webkit-details-marker]:hidden">
+                  <span>{group.label}</span><span className="shrink-0 text-[10px] text-slate-500">{group.options.length}</span>
+                </summary>
+                <div role="listbox" aria-label={group.label} className="space-y-1 px-1.5 pb-1.5">
+                  {group.options.map((x) => <button key={x.key} type="button" role="option" aria-selected={p.aromeParam === x.key}
+                    data-testid={`arome-param-option-${x.key}`} onClick={() => { p.setAromeParam(x.key); p.onProductSelected?.(); }}
+                    className={cn("flex min-h-10 w-full items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors", p.aromeParam === x.key ? "border-sky-500 bg-sky-500/15 text-sky-100" : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-600 hover:bg-slate-800/70")}>
+                    <span className="min-w-0 truncate">{x.label}</span><span className="shrink-0 text-[10px] text-slate-400">{x.unit}</span>
+                  </button>)}
+                </div>
+              </details>)}
             </div>
           </div>
           {(() => {
