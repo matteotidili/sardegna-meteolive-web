@@ -34,16 +34,19 @@ test("keeps all 19 AROME legends visible and matched to the published run in all
 
   // Run each experience/viewport combination in Chromium. This deliberately
   // uses the current public forecast-complete.json and its published palettes.
+  await page.addInitScript(() => {
+    const experience = new URLSearchParams(window.location.search).get("e2eExperience");
+    if (experience !== "simple" && experience !== "advanced") return;
+    localStorage.clear();
+    localStorage.setItem("smm2:experience-mode", JSON.stringify(experience));
+    localStorage.setItem("smm2:active-layer", JSON.stringify("arome"));
+    localStorage.setItem("smm2:aromeParam", JSON.stringify("precip_1h"));
+  });
   for (const { mode, mobile } of scenarios) {
     const viewport = mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 };
     await page.setViewportSize(viewport);
-    await page.addInitScript(({ experience }) => {
-      localStorage.clear();
-      localStorage.setItem("smm2:experience-mode", JSON.stringify(experience));
-      localStorage.setItem("smm2:active-layer", JSON.stringify("arome"));
-      localStorage.setItem("smm2:aromeParam", JSON.stringify("precip_1h"));
-    }, { experience: mode });
-    await page.goto("/", { waitUntil: "domcontentloaded" });
+    // `./` preserves the GitHub Pages project subpath from the deployment URL.
+    await page.goto(`./?e2eExperience=${mode}`, { waitUntil: "domcontentloaded" });
     await expect(page.getByTestId("app-root")).toHaveAttribute("data-experience-mode", mode, { timeout: 30_000 });
     if (mode === "simple") await expect(page.getByTestId("simple-mode")).toBeVisible();
     await openModelControls(page, mode, mobile);
