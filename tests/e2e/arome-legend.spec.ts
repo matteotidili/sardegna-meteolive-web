@@ -59,6 +59,11 @@ test("keeps all 19 AROME legends visible and matched to the published run in all
         : new RegExp(`/data/arome/(?:runs/.*/)?products/${manifestKey}/h\\d{2}\\.webp`);
       const rasterRequest = page.waitForRequest((request) => rasterUrl.test(request.url()), { timeout: 60_000 });
       await option.click();
+      if (mode === "simple") {
+        // Selecting a product closes the simple-mode sheet; wait for its exit
+        // animation before testing that the legend is fully exposed.
+        await expect(page.getByTestId("simple-bottom-sheet")).toBeHidden({ timeout: 15_000 });
+      }
       const legend = page.getByTestId("arome-legend");
       await expect(legend).toBeVisible({ timeout: 60_000 });
       await expect(legend).toHaveAttribute("data-parameter-key", manifestKey);
