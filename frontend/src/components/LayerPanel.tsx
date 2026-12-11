@@ -125,11 +125,15 @@ export default function LayerPanel(p: Props) {
     { key: "clouds", label: "Nuvolosità", matches: (key: string, label: string) => /cloud|nuvol|sim[_ -]?ir/i.test(`${key} ${label}`) },
     { key: "instability", label: "Instabilità atmosferica", matches: (key: string, label: string) => /cape|cin|instabil/i.test(`${key} ${label}`) },
   ];
-  const groupedAromeOptions: Array<{ key: string; label: string; options: typeof aromeOptions }> = aromeGroups.map((group) => ({
-    ...group,
-    options: aromeOptions.filter((option) => group.matches(option.key, option.label)),
-  })).filter((group) => group.options.length > 0);
-  const classifiedAromeKeys = new Set(groupedAromeOptions.flatMap((group) => group.options.map((option) => option.key)));
+  const groupedAromeOptions: Array<{ key: string; label: string; options: typeof aromeOptions }> = [];
+  const classifiedAromeKeys = new Set<string>();
+  for (const group of aromeGroups) {
+    const options = aromeOptions.filter((option) => !classifiedAromeKeys.has(option.key) && group.matches(option.key, option.label));
+    if (options.length) {
+      groupedAromeOptions.push({ key: group.key, label: group.label, options });
+      options.forEach((option) => classifiedAromeKeys.add(option.key));
+    }
+  }
   const otherAromeOptions = aromeOptions.filter((option) => !classifiedAromeKeys.has(option.key));
   if (otherAromeOptions.length) groupedAromeOptions.push({ key: "other", label: "Altri parametri", options: otherAromeOptions });
   const selectedAromeGroup = groupedAromeOptions.find((group) => group.options.some((option) => option.key === p.aromeParam))?.key;

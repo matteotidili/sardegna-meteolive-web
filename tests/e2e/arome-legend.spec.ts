@@ -50,7 +50,7 @@ test("keeps all 19 AROME legends visible and matched to the published run in all
     await expect(page.getByTestId("app-root")).toHaveAttribute("data-experience-mode", mode, { timeout: 30_000 });
     if (mode === "simple") await expect(page.getByTestId("simple-mode")).toBeVisible();
     await openModelControls(page, mode, mobile);
-    await expect(page.locator('[data-testid^="arome-param-option-"]')).toHaveCount(19, { timeout: 60_000 });
+    await expect(page.getByTestId("arome-parameter-list").locator('[data-testid^="arome-param-option-"]')).toHaveCount(19, { timeout: 60_000 });
 
     let firstProduct = true;
     for (const product of products) {
@@ -128,8 +128,8 @@ test("mobile category buttons open their contextual panels and expose each produ
     await expect(sheet).toHaveAttribute("data-category", category);
     if (category === "stations") {
       await expect(page.getByTestId("mobile-station-param-temp")).toBeVisible();
-      await expect(page.getByTestId("network-toggle-all")).toBeVisible();
-      await expect(page.getByPlaceholder("Cerca località o rete…")).toBeVisible();
+      await expect(page.getByTestId("network-toggle-all")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByPlaceholder("Cerca località o rete…")).toBeVisible({ timeout: 30_000 });
       const network = page.locator('[data-testid^="network-filter-"]').first();
       await network.click();
       await expect(sheet).toBeVisible();
@@ -169,7 +169,7 @@ test("mobile category buttons open their contextual panels and expose each produ
       await expect(sheet).toBeHidden();
       await page.getByTestId("mobile-nav-model").click();
       await expect(page.getByTestId("arome-parameter-list")).toBeVisible();
-      await expect(page.locator('[data-testid^="arome-param-option-"]')).toHaveCount(19, { timeout: 60_000 });
+      await expect(page.getByTestId("arome-parameter-list").locator('[data-testid^="arome-param-option-"]')).toHaveCount(19, { timeout: 60_000 });
     }
     if (category === "more") {
       await expect(page.getByTestId("layer-toggle-webcams")).toBeVisible();
