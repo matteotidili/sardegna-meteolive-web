@@ -1177,7 +1177,7 @@ export default function Home() {
         onBasemapChange={setBasemap}
         onResetMap={() => mapControls.fitSardinia()}
       >
-        <div className="pointer-events-none fixed inset-x-2 bottom-[calc(4.2rem+env(safe-area-inset-bottom))] z-20 mx-auto flex max-h-[43dvh] max-w-2xl flex-col gap-2 md:bottom-6 md:right-6 md:left-auto md:max-h-[48dvh] md:w-[min(34rem,calc(100vw-3rem))]">
+        <div className="pointer-events-none fixed inset-x-2 bottom-[calc(4.2rem+env(safe-area-inset-bottom))] z-20 mx-auto flex max-h-[43dvh] max-w-2xl flex-col gap-2 md:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:right-6 md:left-auto md:max-h-[48dvh] md:w-[min(34rem,calc(100vw-3rem))]">
           {simpleSelectedPlace && <SimpleWeatherCard place={simpleSelectedPlace} station={simpleCardStation} distanceKm={simpleCardDistance} timeLabel={simpleCardTime}
             favorite={simpleFavorites.some((item) => item.id === simpleSelectedPlace.id)} onFavorite={() => toggleSimpleFavorite(simpleSelectedPlace)}
             onClose={() => { setSimplePlace(null); setSelectedId(null); }} nearby={simpleCardNearby} onPickStation={(station) => chooseSimplePlace({
