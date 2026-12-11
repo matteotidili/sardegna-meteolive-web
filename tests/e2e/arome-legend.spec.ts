@@ -13,6 +13,15 @@ async function openModelControls(page: Page, mode: "simple" | "advanced", mobile
   } else if (mobile) {
     await page.getByTestId("mobile-nav-model").click();
   }
+  if (mode === "advanced" && mobile) {
+    const toggle = page.getByTestId("layer-toggle-arome");
+    await expect(toggle).toBeVisible({ timeout: 30_000 });
+    if (await toggle.getAttribute("aria-pressed") !== "true") {
+      await toggle.click();
+      await expect(page.getByTestId("mobile-bottom-sheet")).toBeHidden({ timeout: 15_000 });
+      await page.getByTestId("mobile-nav-model").click();
+    }
+  }
   await expect(page.getByTestId("arome-controls")).toBeVisible({ timeout: 60_000 });
 }
 
@@ -126,10 +135,11 @@ test("mobile category buttons open their contextual panels and expose each produ
     const sheet = page.getByTestId("mobile-bottom-sheet");
     await expect(sheet).toBeVisible();
     await expect(sheet).toHaveAttribute("data-category", category);
+    await page.screenshot({ path: `test-results/mobile-category-${category}.png` });
     if (category === "stations") {
       await expect(page.getByTestId("mobile-station-param-temp")).toBeVisible();
       await expect(page.getByTestId("network-toggle-all")).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByPlaceholder("Cerca località o rete…")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId("station-search-input")).toBeVisible({ timeout: 30_000 });
       const network = page.locator('[data-testid^="network-filter-"]').first();
       await network.click();
       await expect(sheet).toBeVisible();

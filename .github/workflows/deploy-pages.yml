@@ -80,3 +80,11 @@ jobs:
           METEOLIVE_TEST_URL: ${{ needs.deploy.outputs.page_url }}
           PW_PROJECTS: desktop,mobile
         run: npx playwright test e2e/arome-legend.spec.ts
+      - name: Preserve Playwright diagnostics and mobile screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-navigation-e2e-${{ github.run_number }}
+          path: tests/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
