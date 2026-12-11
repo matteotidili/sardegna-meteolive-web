@@ -74,7 +74,7 @@ export function AromeLegend({ meta, isPrecip, paletteVersion }: {
   const scaleNote = typeof meta.scale_metadata?.legend_note === "string" ? meta.scale_metadata.legend_note : undefined;
   if (meta.scale === "phase" && meta.phase_colors) {
     return (
-      <div className="mt-2 rounded-xl border border-sky-900/70 bg-slate-950/90 p-2.5 text-slate-200 shadow-xl backdrop-blur-xl" data-testid="arome-legend" data-palette-version={paletteVersion}>
+      <div className="mt-2 rounded-xl border border-sky-900/70 bg-slate-950/90 p-2.5 text-slate-200 shadow-xl backdrop-blur-xl" data-testid="arome-legend" data-parameter-key={meta.key} data-scale={meta.scale} data-palette-mode="categorical" data-palette-version={paletteVersion}>
         <div className="mb-2 flex items-center justify-between gap-3"><span className="text-[10px] font-semibold">{meta.label}</span><span className="rounded-full bg-sky-950 px-2 py-0.5 text-[9px] text-sky-200">AROME · SM</span></div>
         <div className="flex flex-wrap gap-x-3 gap-y-1.5 text-[10px] text-slate-300">
           {Object.entries(meta.phase_colors).map(([k, c]) => (
@@ -86,9 +86,16 @@ export function AromeLegend({ meta, isPrecip, paletteVersion }: {
     );
   }
   if (meta.scale === "cloud_layers") {
-    const channelColors = meta.scale_metadata?.channel_colors as Record<string, RGB> | undefined;
-    if (!channelColors) return null;
-    return <div className="mt-2 rounded-xl border border-sky-900/70 bg-slate-950/90 p-2.5 text-slate-200 shadow-xl backdrop-blur-xl" data-testid="arome-legend" data-scale="cloud_layers" data-palette-version={paletteVersion}>
+    // Older complete-run manifests describe an RGB composite without
+    // serializing its channel colors. The published renderer encoded low/mid/high
+    // cloud cover directly as the red/green/blue channels, so this fallback
+    // decodes that representation; newer manifests carry the colors explicitly.
+    const channelColors = (meta.scale_metadata?.channel_colors as Record<string, RGB> | undefined) ?? {
+      low: [255, 0, 0] as RGB,
+      mid: [0, 255, 0] as RGB,
+      high: [0, 0, 255] as RGB,
+    };
+    return <div className="mt-2 rounded-xl border border-sky-900/70 bg-slate-950/90 p-2.5 text-slate-200 shadow-xl backdrop-blur-xl" data-testid="arome-legend" data-parameter-key={meta.key} data-scale="cloud_layers" data-palette-mode="rgb-composite" data-palette-version={paletteVersion}>
       <div className="mb-2 text-[10px] font-semibold">Nuvolosità multistrato · copertura percentuale</div>
       <div className="flex flex-wrap gap-x-3 gap-y-1.5 text-[10px] text-slate-300">{([["low", "Nubi basse"], ["mid", "Nubi medie"], ["high", "Nubi alte"]] as const).map(([key, label]) => <span key={label} className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: rgb(channelColors[key]) }} />{label}</span>)}</div>
       <p className="mt-2 text-[9px] text-slate-500">{paletteOrigin}. La composizione RGB non rappresenta la copertura totale.</p>
@@ -101,7 +108,7 @@ export function AromeLegend({ meta, isPrecip, paletteVersion }: {
     const segmentCount = classes.length + 2;
     const min = boundaries[0], max = boundaries[boundaries.length - 1];
     return (
-      <div className="mt-2 rounded-xl border border-sky-900/70 bg-slate-950/90 p-2.5 text-slate-200 shadow-xl backdrop-blur-xl" data-testid="arome-legend" data-scale={meta.scale} data-palette-mode="discrete" data-palette-version={paletteVersion}>
+      <div className="mt-2 rounded-xl border border-sky-900/70 bg-slate-950/90 p-2.5 text-slate-200 shadow-xl backdrop-blur-xl" data-testid="arome-legend" data-parameter-key={meta.key} data-scale={meta.scale} data-palette-mode="discrete" data-palette-version={paletteVersion}>
         <div className="mb-2 flex items-center justify-between gap-3">
           <span className="min-w-0 truncate text-[10px] font-semibold">{meta.label}</span>
           <span className="shrink-0 rounded-full bg-sky-950 px-2 py-0.5 text-[9px] text-sky-200">{meta.unit} · {paletteOrigin}</span>
@@ -139,7 +146,7 @@ export function AromeLegend({ meta, isPrecip, paletteVersion }: {
   const tickIndices = [...new Set(ticks.filter((i) => i < n))];
   const unit = meta.unit ?? "";
   return (
-    <div className="mt-2 rounded-xl border border-sky-900/70 bg-slate-950/90 p-2.5 text-slate-200 shadow-xl backdrop-blur-xl" data-testid="arome-legend" data-scale={meta?.scale ?? "continuous"} data-palette-mode="continuous" data-palette-version={paletteVersion}>
+    <div className="mt-2 rounded-xl border border-sky-900/70 bg-slate-950/90 p-2.5 text-slate-200 shadow-xl backdrop-blur-xl" data-testid="arome-legend" data-parameter-key={meta.key} data-scale={meta.scale} data-palette-mode="continuous" data-palette-version={paletteVersion}>
       <div className="mb-2 flex items-center justify-between gap-3">
         <span className="min-w-0 truncate text-[10px] font-semibold">{meta?.label ?? "AROME HD"}</span>
         <span className="shrink-0 rounded-full bg-sky-950 px-2 py-0.5 text-[9px] text-sky-200">{unit} · {meta?.palette_status === "lamma-verified" ? "LaMMA" : meta?.palette_status === "lamma-adapted" ? "adattamento LaMMA" : "SM"}</span>
