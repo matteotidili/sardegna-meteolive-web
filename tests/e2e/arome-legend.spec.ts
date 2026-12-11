@@ -94,6 +94,13 @@ test("keeps all 19 AROME legends visible and matched to the published run in all
       expect(box!.y).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
       expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
+      const bottomNav = mode === "simple" ? page.getByTestId("simple-bottom-nav")
+        : mobile ? page.getByTestId("mobile-bottom-nav") : null;
+      if (bottomNav) {
+        const navBox = await bottomNav.boundingBox();
+        expect(navBox).not.toBeNull();
+        expect(box!.y + box!.height).toBeLessThanOrEqual(navBox!.y);
+      }
       expect(await legend.evaluate((element) => {
         const rect = element.getBoundingClientRect();
         const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
