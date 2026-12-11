@@ -1,4 +1,4 @@
-import type { AromeParameter } from "@/lib/types";
+import type { AromeParameter, RGB } from "@/lib/types";
 import { PHASE_LABELS, RAIN_GRADIENT, RATE_GRADIENT, TEMP_GRADIENT, type ParamDef } from "@/lib/meteo";
 import { DPC_LEGEND } from "@/lib/dpcRadar";
 import { LIVE_WIND_STOPS } from "@/lib/liveWind";
@@ -56,44 +56,57 @@ export function ThermalMapLegend({ title="Temperatura interpolata" }: { title?: 
 
 const rgb = (c: number[]) => `rgb(${c.join(",")})`;
 
-export function AromeLegend({ meta, isPrecip, hourlyPrecipStops }: {
+export function AromeLegend({ meta, isPrecip, paletteVersion }: {
   meta: AromeParameter | undefined;
-  isPrecip: boolean;
-  hourlyPrecipStops?: [number, [number, number, number]][];
+  isPrecip?: boolean;
+  paletteVersion?: string;
 }) {
-  if (meta?.scale === "phase" && meta.phase_colors) {
+  if (!meta) return null;
+  const paletteOrigin = meta.palette_status === "lamma-verified"
+    ? "LaMMA verificata"
+    : meta.palette_status === "lamma-adapted"
+      ? "Scala adattata da LaMMA"
+      : meta.palette_status === "derived-diagnostic"
+        ? "Diagnostica derivata · palette SM"
+        : meta.mode === "rgb-composite"
+          ? "Composita RGB · non equivalente LaMMA"
+          : "Palette SM · non verificata LaMMA";
+  const scaleNote = typeof meta.scale_metadata?.legend_note === "string" ? meta.scale_metadata.legend_note : undefined;
+  if (meta.scale === "phase" && meta.phase_colors) {
     return (
-      <div className="mt-2 rounded-xl border border-sky-900/70 bg-slate-950/90 p-2.5 text-slate-200 shadow-xl backdrop-blur-xl" data-testid="arome-legend">
+      <div className="mt-2 rounded-xl border border-sky-900/70 bg-slate-950/90 p-2.5 text-slate-200 shadow-xl backdrop-blur-xl" data-testid="arome-legend" data-palette-version={paletteVersion}>
         <div className="mb-2 flex items-center justify-between gap-3"><span className="text-[10px] font-semibold">{meta.label}</span><span className="rounded-full bg-sky-950 px-2 py-0.5 text-[9px] text-sky-200">AROME · SM</span></div>
         <div className="flex flex-wrap gap-x-3 gap-y-1.5 text-[10px] text-slate-300">
           {Object.entries(meta.phase_colors).map(([k, c]) => (
             <span key={k} className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: rgb(c) }} />{PHASE_LABELS[k] ?? k}</span>
           ))}
         </div>
-        <div className="mt-2 text-[9px] text-slate-500">Categorie di precipitazione · diagnostica del modello</div>
+        <div className="mt-2 text-[9px] text-slate-500">{paletteOrigin} · categorie di precipitazione</div>
       </div>
     );
   }
-  if (meta?.scale === "cloud_layers") {
-    return <div className="mt-2 rounded-xl border border-sky-900/70 bg-slate-950/90 p-2.5 text-slate-200 shadow-xl backdrop-blur-xl" data-testid="arome-legend" data-scale="cloud_layers">
+  if (meta.scale === "cloud_layers") {
+    const channelColors = meta.scale_metadata?.channel_colors as Record<string, RGB> | undefined;
+    if (!channelColors) return null;
+    return <div className="mt-2 rounded-xl border border-sky-900/70 bg-slate-950/90 p-2.5 text-slate-200 shadow-xl backdrop-blur-xl" data-testid="arome-legend" data-scale="cloud_layers" data-palette-version={paletteVersion}>
       <div className="mb-2 text-[10px] font-semibold">Nuvolosità multistrato · copertura percentuale</div>
-      <div className="flex flex-wrap gap-x-3 gap-y-1.5 text-[10px] text-slate-300">{[["#ff0000", "Nubi basse"], ["#00cc00", "Nubi medie"], ["#0000ff", "Nubi alte"]].map(([color, label]) => <span key={label} className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: color }} />{label}</span>)}</div>
-      <p className="mt-2 text-[9px] text-slate-500">La sovrapposizione combina i livelli RGB; il colore non indica quota o copertura totale.</p>
+      <div className="flex flex-wrap gap-x-3 gap-y-1.5 text-[10px] text-slate-300">{([["low", "Nubi basse"], ["mid", "Nubi medie"], ["high", "Nubi alte"]] as const).map(([key, label]) => <span key={label} className="inline-flex items-center gap-1"><span className="size-2.5 rounded-sm" style={{ background: rgb(channelColors[key]) }} />{label}</span>)}</div>
+      <p className="mt-2 text-[9px] text-slate-500">{paletteOrigin}. La composizione RGB non rappresenta la copertura totale.</p>
     </div>;
   }
-  if (meta?.mode === "discrete" && meta.classes?.length) {
+  if (meta.mode === "discrete" && meta.classes?.length) {
     const classes = meta.classes;
     const boundaries = [classes[0][0], ...classes.map((item) => item[1])];
     const tickIndices = [0, 5, 10, 15, 20, 25, boundaries.length - 1].filter((i) => i < boundaries.length);
     const segmentCount = classes.length + 2;
     const min = boundaries[0], max = boundaries[boundaries.length - 1];
     return (
-      <div className="mt-2 rounded-xl border border-sky-900/70 bg-slate-950/90 p-2.5 text-slate-200 shadow-xl backdrop-blur-xl" data-testid="arome-legend" data-scale={meta.scale} data-palette-mode="discrete">
+      <div className="mt-2 rounded-xl border border-sky-900/70 bg-slate-950/90 p-2.5 text-slate-200 shadow-xl backdrop-blur-xl" data-testid="arome-legend" data-scale={meta.scale} data-palette-mode="discrete" data-palette-version={paletteVersion}>
         <div className="mb-2 flex items-center justify-between gap-3">
           <span className="min-w-0 truncate text-[10px] font-semibold">{meta.label}</span>
-          <span className="shrink-0 rounded-full bg-sky-950 px-2 py-0.5 text-[9px] text-sky-200">{meta.unit} · LaMMA</span>
+          <span className="shrink-0 rounded-full bg-sky-950 px-2 py-0.5 text-[9px] text-sky-200">{meta.unit} · {paletteOrigin}</span>
         </div>
-        <div className="grid h-3 overflow-hidden rounded-full border border-white/10" role="img" aria-label={`Scala discreta ${meta.unit}: ${classes.length} classi LaMMA da ${min} a ${max}`} style={{ gridTemplateColumns: `repeat(${segmentCount}, minmax(0, 1fr))` }}>
+        <div className="grid h-3 overflow-hidden rounded-full border border-white/10" role="img" aria-label={`Scala discreta ${meta.unit}: ${classes.length} classi da ${min} a ${max}`} style={{ gridTemplateColumns: `repeat(${segmentCount}, minmax(0, 1fr))` }}>
           <span style={{ background: rgb(meta.underflow_color ?? classes[0][2]) }} />
           {classes.map(([low, high, color]) => <span key={`${low}-${high}`} style={{ background: rgb(color) }} />)}
           <span style={{ background: rgb(meta.overflow_color ?? classes[classes.length - 1][2]) }} />
@@ -102,17 +115,17 @@ export function AromeLegend({ meta, isPrecip, hourlyPrecipStops }: {
           {tickIndices.map((i) => <span key={i} className="absolute whitespace-nowrap" style={{ left: `${((i + 1) / segmentCount) * 100}%`, transform: i === 0 ? undefined : i === boundaries.length - 1 ? "translateX(-100%)" : "translateX(-50%)" }}>{String(boundaries[i]).replace(".", ",")}</span>)}
         </div>
         <div className="mt-0.5 flex items-center justify-between gap-2 text-[9px] text-slate-500">
-          <span>{typeof meta.scale_metadata?.legend_note === "string" ? meta.scale_metadata.legend_note : "Classi discrete · sotto/sopra scala inclusi"}</span>
+          <span>{scaleNote ?? `${paletteOrigin} · ≤ ${min} / > ${max}`}</span>
           <span className="shrink-0 font-num">cella 0,01°</span>
         </div>
       </div>
     );
   }
-  // Soglie e colori provengono dal manifest usato per generare i raster.
-  const stops = isPrecip ? hourlyPrecipStops ?? [] : meta?.stops ?? [];
+  // The manifest for this exact run is the sole source of the legend scale.
+  const stops = meta.stops ?? [];
   if (!stops.length) return null;
   const n = stops.length;
-  const rainfall = isPrecip || meta?.scale === "precip" || meta?.scale === "precip_total";
+  const rainfall = isPrecip || meta.scale === "precip" || meta.scale === "precip_total";
   // Le posizioni seguono i valori fisici della funzione cromatica anche quando
   // le soglie sono irregolari (in particolare per pioggia e CAPE).
   const min = stops[0][0], max = stops[n - 1][0], span = max - min || 1;
@@ -124,12 +137,12 @@ export function AromeLegend({ meta, isPrecip, hourlyPrecipStops }: {
       ? [0, 2, 4, 6, n - 1]
       : n > 7 ? [0, 2, 4, 6, n - 1] : stops.map((_, i) => i);
   const tickIndices = [...new Set(ticks.filter((i) => i < n))];
-  const unit = isPrecip ? "mm" : meta?.unit ?? "";
+  const unit = meta.unit ?? "";
   return (
-    <div className="mt-2 rounded-xl border border-sky-900/70 bg-slate-950/90 p-2.5 text-slate-200 shadow-xl backdrop-blur-xl" data-testid="arome-legend" data-scale={meta?.scale ?? "precip"}>
+    <div className="mt-2 rounded-xl border border-sky-900/70 bg-slate-950/90 p-2.5 text-slate-200 shadow-xl backdrop-blur-xl" data-testid="arome-legend" data-scale={meta?.scale ?? "continuous"} data-palette-mode="continuous" data-palette-version={paletteVersion}>
       <div className="mb-2 flex items-center justify-between gap-3">
-        <span className="min-w-0 truncate text-[10px] font-semibold">{isPrecip ? "Precipitazione oraria" : meta?.label ?? "AROME HD"}</span>
-        <span className="shrink-0 rounded-full bg-sky-950 px-2 py-0.5 text-[9px] text-sky-200">{unit} · SM</span>
+        <span className="min-w-0 truncate text-[10px] font-semibold">{meta?.label ?? "AROME HD"}</span>
+        <span className="shrink-0 rounded-full bg-sky-950 px-2 py-0.5 text-[9px] text-sky-200">{unit} · {meta?.palette_status === "lamma-verified" ? "LaMMA" : meta?.palette_status === "lamma-adapted" ? "adattamento LaMMA" : "SM"}</span>
       </div>
       <div role="img" aria-label={`Scala cromatica ${unit}: ${stops.map(([v]) => v).join(", ")}`}
         className="h-3 rounded-full border border-white/10"
@@ -146,7 +159,7 @@ export function AromeLegend({ meta, isPrecip, hourlyPrecipStops }: {
         ))}
       </div>
       <div className="mt-0.5 flex items-center justify-between gap-2 text-[9px] text-slate-500">
-        <span>{rainfall ? "Accumulo previsto · scala fisica fissa" : "Palette Sardegna MeteoLive · soglie fisse"}</span>
+        <span>{scaleNote ?? `${paletteOrigin} · ≤ ${min} / > ${max}`}</span>
         <span className="shrink-0 font-num">cella 0,01°</span>
       </div>
     </div>

@@ -205,7 +205,16 @@ export default function LayerPanel(p: Props) {
               </button>)}
             </div>
           </div>
-          <div className="flex items-center justify-between gap-2 text-[9px] text-slate-500"><span>Palette Sardegna MeteoLive</span><span>Soglie fisse · unità fisiche</span></div>
+          {(() => {
+            const manifestKey = p.aromeParam === AROME_PRECIP_KEY ? "rain_1h" : p.aromeParam;
+            const selected = p.arome?.parameters.find((item) => item.key === manifestKey);
+            const attribution = selected?.palette_status === "lamma-verified" ? "Palette LaMMA verificata"
+              : selected?.palette_status === "lamma-adapted" ? "Scala adattata da LaMMA"
+                : selected?.palette_status === "derived-diagnostic" ? "Diagnostica derivata · palette SM"
+                  : selected?.mode === "rgb-composite" ? "Composita RGB · non equivalente LaMMA"
+                    : "Palette SM · equivalente LaMMA non verificata";
+            return <div className="flex items-center justify-between gap-2 text-[9px] text-slate-500"><span>{attribution}</span><span>Dati Météo-France · unità fisiche</span></div>;
+          })()}
           {AROME_NOTES[p.aromeParam] && <p className="text-[10px] leading-snug text-amber-200/80" data-testid="arome-param-note">{AROME_NOTES[p.aromeParam]}</p>}
           {p.arome && !p.arome.complete && <p className="text-[10px] text-amber-200">Nuova corsa in aggiornamento: {p.arome.frames.length}/{p.arome.horizon_hours} scadenze pubblicate.</p>}
           <Toggle testid="layer-toggle-wind-flow" on={p.wind && !p.is3d} disabled={p.is3d} onClick={() => p.setWind(!p.wind)}

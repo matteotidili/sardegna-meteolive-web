@@ -696,8 +696,12 @@ export default function Home() {
     if (!isDesktop) setSheet("none");
   };
 
-  const aromeMeta = arome?.parameters.find((p) => p.key === aromeParam);
-  const aromePointStops = aromeParam === AROME_PRECIP_KEY ? arome?.hourly_precip_stops : aromeMeta?.stops;
+  // `precip_1h` is the UI alias for the manifest parameter `rain_1h`.
+  // Resolve the alias before reading palette metadata so raster, point query,
+  // and legend all use the same published parameter definition.
+  const aromeManifestParam = aromeParam === AROME_PRECIP_KEY ? "rain_1h" : aromeParam;
+  const aromeMeta = arome?.parameters.find((p) => p.key === aromeManifestParam);
+  const aromePointStops = aromeMeta?.stops;
   const aromePointHasPalette = aromeParam === "cloud_layers" || Boolean(aromePointStops?.length) || Boolean(aromeMeta?.classes?.length);
   const aromePointRequest = useMemo(() => {
     if (!aromePoint || anim !== "arome" || !aromeUrl || readyKey !== `overlay:${aromeUrl}` || !arome || !aromePointHasPalette) return null;
@@ -713,6 +717,10 @@ export default function Home() {
     };
   }, [aromePoint, anim, aromeUrl, readyKey, arome, aromeParam, aromePointStops, aromePointHasPalette, aromeMeta, aromeFrames, lIdx]);
   const aromePointQ = useAromePoint(aromePointRequest);
+  const aromeOverlayDisplayed = anim === "arome" && !!aromeUrl && readyKey === `overlay:${aromeUrl}`;
+  const aromeLegend = aromeOverlayDisplayed && arome
+    ? <AromeLegend meta={aromeMeta} isPrecip={aromeParam === AROME_PRECIP_KEY} paletteVersion={arome.palette_version} />
+    : null;
   const satelliteLegend = useMemo<React.ReactNode>(() => {
     if (satProduct === "sandwich") return undefined;
     if (satProduct === "rdt") return <div className="text-[10px] text-slate-200"><span className="mr-1 inline-block h-3 w-3 border-2 border-red-500" />Contorni delle celle convettive identificate dal satellite · RDT (NWC SAF)</div>;
@@ -763,7 +771,7 @@ export default function Home() {
       title={`AROME HD · previsione · ${aromeParam === AROME_PRECIP_KEY ? "precipitazione oraria" : aromeMeta?.label ?? aromeParam}`}
       labels={aromeLabels}
       index={lIdx} setIndex={setLeadIdx} playing={playing} setPlaying={setPlaying} speed={speed} setSpeed={setSpeed}
-      loading={!frameReady} displayedLabel={displayedModelLabel} legend={<AromeLegend meta={aromeMeta} isPrecip={aromeParam === AROME_PRECIP_KEY} hourlyPrecipStops={arome.hourly_precip_stops} />}
+      loading={!frameReady} displayedLabel={displayedModelLabel}
       note={windQ.data && windOn && !mode3d ? `Flussi 10 m animati in base alle raffiche previste.${frameFailed ? " Frame non disponibile." : ""}` : frameFailed ? "Frame non disponibile." : undefined}
     />
   ) : satProduct && timelineSat ? (
@@ -911,12 +919,17 @@ export default function Home() {
     subregions: subregionsOn, municipalities: municipalOn, territoryGroups: territoriesOn ? territoryGroups : EMPTY_TERRITORY_GROUPS, marineVectors: visibleMarineVectors,
     focusPlace: simpleFocus,
     simpleMode: experienceMode === "simple", largeMarkers: simpleLargeMarkers,
-    thermal:thermalLayer, thermalOpacity, showStations:stationsLayerVisible, onThermalPoint:setThermalPoint,
+    thermal:thermalLayer, thermalOpacity,
+    showStations:stationsLayerVisible && (experienceMode !== "simple" || (anim === "none" && !thermalEnabled && !accumulationProduct)),
+    onThermalPoint:setThermalPoint,
   };
   const legends = (
     <>
       {thermalLayer && thermalEnabled && thermalDisplay !== "stations" && <div className="mb-1"><ThermalMapLegend title={thermalVariable==="temp"?"Temperatura interpolata":thermalVariable==="tmin"?"Minima giornaliera interpolata":"Massima giornaliera interpolata"} /></div>}
-      {stationsLayerVisible && <StationLegend param={param} showHistoricDay={param.key === "rain_today" && visible.some((station) => stationParameterLabel(station, param) !== param.label)} />}
+      {anim === "arome" ? <>
+        {aromeLegend}
+        {experienceMode !== "simple" && stationsLayerVisible && <StationLegend param={param} showHistoricDay={param.key === "rain_today" && visible.some((station) => stationParameterLabel(station, param) !== param.label)} />}
+      </> : stationsLayerVisible && <StationLegend param={param} showHistoricDay={param.key === "rain_today" && visible.some((station) => stationParameterLabel(station, param) !== param.label)} />}
       {hydrometersOn && <HydroLegend count={hydrometersQ.data?.length ?? 0} />}
       {accumulationLayer && <DpcAccumulationLegend product={accumulationLayer.product} time={accumulationLayer.time} />}
       {liveWindOn && !mode3d && <LiveWindLegend time={liveWindQ.isError ? "non disponibile" : liveWindTime} />}
@@ -1173,6 +1186,7 @@ export default function Home() {
               id: `station:${station.id}`, name: station.name, lat: station.lat, lon: station.lon, kind: "centralina", subtitle: `Centralina · ${station.network}`, stationId: station.id,
             })} />}
           {timeline && <div className="pointer-events-auto">{timeline}</div>}
+          {aromeLegend && <div className="pointer-events-auto">{aromeLegend}</div>}
           {simpleError && <div role="status" className="pointer-events-auto rounded-xl border border-amber-400 bg-slate-950 p-3 text-sm text-amber-100">{simpleError}</div>}
         </div>
       </SimpleExperience>}
