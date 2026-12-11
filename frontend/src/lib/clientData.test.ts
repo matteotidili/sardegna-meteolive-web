@@ -96,6 +96,31 @@ it("does not expand multi-year satellite archives outside the rolling window", (
 });
 
 describe("AROME model-run changes", () => {
+  it("keeps all complete-run frames when the published palette-version path contains dots", async () => {
+    const paletteRun = "2026-12-10T18:00:00Z";
+    const forecast = {
+      ...manifests(paletteRun).forecast,
+      forecast_horizon_hours: 51,
+      publication_status: "complete",
+      palette_version: "2026.12.10.2",
+      frames: Array.from({ length: 51 }, (_, index) => {
+        const lead = index + 1;
+        return {
+          lead_hours: lead,
+          valid_time: new Date(Date.parse(paletteRun) + lead * 3600000).toISOString(),
+          image: `data/arome/runs/20261210T180000Z-p2026.12.10.2/precip_h${String(lead).padStart(2, "0")}.png`,
+        };
+      }),
+    };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(forecast)));
+
+    const result = await getAromeComplete();
+    expect(result.frames).toHaveLength(51);
+    expect(result.frames[0].precip_url).toContain("/20261210T180000Z-p2026.12.10.2/precip_h01.png");
+    expect(result.frames.at(-1)?.lead_hours).toBe(51);
+    expect(result.complete).toBe(true);
+  });
+
   it("loads a partial forecast horizon and keeps the previous complete catalogue available", async () => {
     const partial = { ...manifests(newRun).forecast, forecast_horizon_hours: 51, publication_status: "partial",
       frames: [1, 2, 3].map((lead) => ({ lead_hours: lead, valid_time: new Date(Date.parse(newRun) + lead * 3600000).toISOString(), image: `data/arome/runs/run/precip_h${String(lead).padStart(2, "0")}.png` })) };

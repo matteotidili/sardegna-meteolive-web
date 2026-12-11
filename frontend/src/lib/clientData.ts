@@ -390,7 +390,9 @@ async function getAromeFrom(file: string): Promise<AromeResponse> {
   const runTime = iso(run)!;
   const frames: AromeFrame[] = ((d.frames as Json[]) ?? []).flatMap((f) => {
     const img = String(f.image ?? ""), vt = parse(f.valid_time);
-    return /^data\/arome\/(?:runs\/[\w-]+\/)?precip_h\d{2}\.png$/.test(img) && vt
+    // Published run folders include the palette version (for example
+    // `20261210T180000Z-p2026.12.10.2`), so dots are valid in this segment.
+    return /^data\/arome\/(?:runs\/[\w.-]+\/)?precip_h\d{2}\.png$/.test(img) && vt
       ? [{ lead_hours: Number(f.lead_hours), valid_time: iso(vt)!, precip_url: aromeAsset(img, runTime), max_mm: num(f.max_mm) }] : [];
   });
   const horizon = Number(d.forecast_horizon_hours ?? 0);

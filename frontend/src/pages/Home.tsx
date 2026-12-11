@@ -719,7 +719,7 @@ export default function Home() {
   const aromePointQ = useAromePoint(aromePointRequest);
   // The selected manifest palette is the legend for the selected AROME layer
   // while its frame loads too; don't leave the unrelated station legend there.
-  const aromeLegend = anim === "arome" && !!aromeUrl && !!arome && !!aromeMeta
+  const aromeLegend = anim === "arome" && !!arome && !!aromeMeta
     ? <AromeLegend meta={aromeMeta} isPrecip={aromeParam === AROME_PRECIP_KEY} paletteVersion={arome.palette_version} />
     : null;
   const satelliteLegend = useMemo<React.ReactNode>(() => {
