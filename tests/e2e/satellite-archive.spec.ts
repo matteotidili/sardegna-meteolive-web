@@ -39,7 +39,7 @@ test("shows the last archived satellite sequence with its real age when the Work
   await page.clock.install();
   await page.addInitScript((cached) => {
     localStorage.setItem("smm2:experience-mode", JSON.stringify("simple"));
-    localStorage.setItem("smm2:anim", JSON.stringify("sat-ir105"));
+    localStorage.setItem("smm2:active-layer", JSON.stringify("sat-ir105"));
     localStorage.setItem("sardegna-meteolive:satellite-manifest:v1", JSON.stringify({ products: [cached] }));
   }, product);
   await page.goto("./", { waitUntil: "domcontentloaded" });
