@@ -131,12 +131,16 @@ test("mobile category buttons open their contextual panels and expose each produ
     { nav: "more", category: "more" },
   ];
   for (const { nav, category } of categories) {
+    const activeLayerBeforeOpen = await page.evaluate(() => JSON.parse(localStorage.getItem("smm2:active-layer") ?? "null"));
     await page.getByTestId(`mobile-nav-${nav}`).click();
     const sheet = page.getByTestId("mobile-bottom-sheet");
     await expect(sheet).toBeVisible();
     await expect(sheet).toHaveAttribute("data-category", category);
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("smm2:active-layer") ?? "null"))).toBe(activeLayerBeforeOpen);
     await page.screenshot({ path: `test-results/mobile-category-${category}.png` });
     if (category === "stations") {
+      const stationParameters = sheet.locator('[data-testid^="mobile-station-param-"]');
+      await expect(stationParameters).toHaveCount(19);
       await expect(page.getByTestId("mobile-station-param-temp")).toBeVisible();
       await expect(page.getByTestId("network-toggle-all")).toBeVisible({ timeout: 30_000 });
       await expect(page.getByTestId("station-search-input")).toBeVisible({ timeout: 30_000 });
