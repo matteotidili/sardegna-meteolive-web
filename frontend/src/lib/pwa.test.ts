@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isCacheablePwaAsset } from "./pwa";
+import { isCacheablePwaAsset, shouldReloadForControllerChange } from "./pwa";
 
 describe("PWA cache boundary", () => {
   const scope = "https://example.test/sardegna-meteolive-web/";
@@ -11,5 +11,14 @@ describe("PWA cache boundary", () => {
     expect(isCacheablePwaAsset(`${scope}api/stations`, scope)).toBe(false);
     expect(isCacheablePwaAsset(`${scope}data/thermal/latest.bin`, scope)).toBe(false);
     expect(isCacheablePwaAsset("https://tiles.example.test/1/2/3.png", scope)).toBe(false);
+  });
+});
+
+describe("PWA controller lifecycle", () => {
+  it("keeps the first page load when a service worker takes control", () => {
+    expect(shouldReloadForControllerChange(false)).toBe(false);
+  });
+  it("reloads when a service worker replaces an existing controller", () => {
+    expect(shouldReloadForControllerChange(true)).toBe(true);
   });
 });
