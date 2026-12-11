@@ -150,8 +150,9 @@ test("mobile category buttons open their contextual panels and expose each produ
       await page.getByTestId("layer-toggle-thermal-analysis").click();
       await expect(sheet).toBeHidden();
       await page.getByTestId("mobile-nav-thermal").click();
-      await expect(page.getByTestId("thermal-controls")).toBeVisible();
-      for (const label of ["Attuale", "Minima", "Massima"]) await expect(page.getByRole("button", { name: label })).toBeVisible();
+      const thermalControls = page.getByTestId("thermal-controls");
+      await expect(thermalControls).toBeVisible();
+      for (const label of ["Attuale", "Minima", "Massima"]) await expect(thermalControls.getByRole("button", { name: label, exact: true })).toBeVisible();
       await page.getByTestId("layer-toggle-thermal-analysis").click();
       await expect(sheet).toBeHidden();
       await page.getByTestId("mobile-nav-thermal").click();
