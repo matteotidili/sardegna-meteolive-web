@@ -54,6 +54,29 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  e2e-arome-legend:
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install Playwright test runner
+        working-directory: tests
+        run: npm install --no-save --no-audit --no-fund
+      - name: Install Chromium
+        working-directory: tests
+        run: npx playwright install --with-deps chromium
+      - name: Verify all AROME legends against the deployed site
+        working-directory: tests
+        env:
+          METEOLIVE_TEST_URL: ${{ needs.deploy.outputs.page_url }}
+          PW_PROJECTS: desktop,mobile
+        run: npx playwright test e2e/arome-legend.spec.ts

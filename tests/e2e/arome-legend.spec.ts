@@ -63,6 +63,8 @@ test("keeps all 19 AROME legends visible and matched to the published run in all
         // Selecting a product closes the simple-mode sheet; wait for its exit
         // animation before testing that the legend is fully exposed.
         await expect(page.getByTestId("simple-bottom-sheet")).toBeHidden({ timeout: 15_000 });
+      } else if (mobile) {
+        await expect(page.getByTestId("mobile-bottom-sheet")).toBeHidden({ timeout: 15_000 });
       }
       const legend = page.getByTestId("arome-legend");
       await expect(legend).toBeVisible({ timeout: 60_000 });
