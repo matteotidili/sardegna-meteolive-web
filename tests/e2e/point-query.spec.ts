@@ -118,6 +118,7 @@ for (const mode of ["simple", "advanced"] as const) {
     const panel = page.getByTestId("arome-point-panel");
     const values: number[] = [];
     let previousLat: string | null = null;
+    let previousY: number | null = null;
     const verify = async (parameter: string) => {
       await expect(panel).toHaveAttribute("data-parameter", parameter === "rain_1h" ? "precip_1h" : parameter, { timeout: 30_000 });
       const lat = Number(await panel.getAttribute("data-lat")), lon = Number(await panel.getAttribute("data-lon"));
@@ -137,8 +138,10 @@ for (const mode of ["simple", "advanced"] as const) {
       return Number(await output.getAttribute("data-value"));
     };
     for (const [fx, fy] of [[0.43, 0.42], [0.55, 0.52], [0.48, 0.63]]) {
-      const candidates = [[0, 0], [-0.08, 0], [0.08, 0], [0, 0.05], [0, -0.05]]
-        .map(([dx, dy]) => ({ x: box!.x + box!.width * (fx + dx), y: box!.y + box!.height * (fy + dy) }));
+      const positions = [[fx, fy], ...[0.2, 0.28, 0.34, 0.72, 0.78, 0.84]
+        .flatMap(y => [0.15, 0.35, 0.55, 0.75, 0.9].map(x => [x, y]))];
+      const candidates = positions.map(([x, y]) => ({ x: box!.x + box!.width * x, y: box!.y + box!.height * y }))
+        .filter(p => previousY === null || Math.abs(p.y - previousY) > 20);
       let selected: { x: number; y: number } | undefined;
       for (const p of candidates) {
         if (await map.evaluate((element, p) => {
@@ -155,6 +158,7 @@ for (const mode of ["simple", "advanced"] as const) {
         throw new Error("Nessun punto libero della mappa " + JSON.stringify(detail));
       }
       const { x, y } = selected!;
+      previousY = y;
       if (info.project.name.includes("mobile")) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y);
       await expect(panel).toBeVisible({ timeout: 60_000 });
       if (previousLat) await expect(panel).not.toHaveAttribute("data-lat", previousLat, { timeout: 15_000 });
