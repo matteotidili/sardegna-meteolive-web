@@ -13,14 +13,16 @@ interface Props {
   title?: string;
   description?: string;
   testId?: string;
+  parameterKey?: string;
+  parameterLabel?: string;
 }
 
 const decimal = (n: number) => n.toLocaleString("it-IT", { minimumFractionDigits: 4, maximumFractionDigits: 4 });
 
 export default function AromePointPanel({ point, time, value, loading, error, onClose,
-  title = "AROME HD · previsione puntuale", description = "Cella di griglia più vicina", testId = "arome-point-panel" }: Props) {
+  title = "AROME HD · previsione puntuale", description = "Cella di griglia più vicina", testId = "arome-point-panel", parameterKey, parameterLabel }: Props) {
   return (
-    <div data-testid={testId} data-lat={point.lat} data-lon={point.lon} data-time={time} data-parameter={value?.key}
+    <div data-testid={testId} data-lat={point.lat} data-lon={point.lon} data-time={time} data-parameter={value?.key ?? parameterKey}
       className="pointer-events-auto w-full max-w-[360px] overflow-hidden rounded-2xl border border-violet-700/65 bg-slate-950/97 text-slate-100 shadow-2xl shadow-black/70 backdrop-blur-xl">
       <div className="flex items-start justify-between gap-2 border-b border-slate-800 bg-slate-900/85 px-3 py-2">
         <div>
@@ -36,7 +38,7 @@ export default function AromePointPanel({ point, time, value, loading, error, on
           <span className="inline-flex items-center gap-1"><Clock3 className="size-3" />{fmtTime(time)}</span>
         </div>
         <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-2.5">
-          <p className="text-[10px] text-slate-400">{value?.label ?? "Parametro AROME"}</p>
+          <p className="text-[10px] text-slate-400">{value?.label ?? parameterLabel ?? "Parametro AROME"}</p>
           {loading ? <p className="mt-1 text-lg font-semibold">Lettura…</p>
             : error ? <p className="mt-1 text-xs text-amber-200">Dato numerico temporaneamente non disponibile.</p>
             : value?.components ? <div className="mt-2 grid grid-cols-3 gap-2">{value.components.map((item) => <div key={item.key}><p className="text-[9px] text-slate-400">{item.label.replace("Nuvolosità ", "")}</p><p className="text-base font-semibold">{item.value == null ? "n.d." : `${item.value}`}<span className="ml-0.5 text-xs text-slate-400">%</span></p></div>)}</div>

@@ -34,6 +34,8 @@ jobs:
           npm install --no-save --no-audit --no-fund
           npx playwright install --with-deps chromium webkit
       - name: Verify numeric fields and browser interactions
+        env:
+          METEOLIVE_TEST_LOCAL_CORS: "1"
         run: |
           cd frontend
           yarn dev --host 127.0.0.1 --port 3000 > /tmp/meteolive-vite.log 2>&1 &

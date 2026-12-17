@@ -87,6 +87,15 @@ for (const mode of ["simple", "advanced"] as const) {
     const manifest = await response.json();
     const proxyResponse = await request.get(DATA + "numeric-proxy.json");
     const proxy = proxyResponse.ok() ? (await proxyResponse.json()).url : "";
+    // The production worker only permits the GitHub Pages origin. Local CI
+    // serves Vite on loopback, so forward the real response and adapt its CORS
+    // header there only. Deployment tests exercise the unmodified response.
+    if (process.env.METEOLIVE_TEST_LOCAL_CORS && proxy) {
+      await page.route(`${proxy}/**`, async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, headers: { ...response.headers(), "access-control-allow-origin": "*" } });
+      });
+    }
     // Keep the real published manifest fixed throughout this test as runs can
     // change while the browser is being checked.
     await page.route("**/data/arome/forecast-complete.json*", route => route.fulfill({
@@ -109,7 +118,7 @@ for (const mode of ["simple", "advanced"] as const) {
     const values: number[] = [];
     let previousLat: string | null = null;
     const verify = async (parameter: string) => {
-      await expect(panel).toHaveAttribute("data-parameter", parameter === "rain_1h" ? "precip_1h" : parameter, { timeout: 60_000 });
+      await expect(panel).toHaveAttribute("data-parameter", parameter === "rain_1h" ? "precip_1h" : parameter, { timeout: 30_000 });
       const lat = Number(await panel.getAttribute("data-lat")), lon = Number(await panel.getAttribute("data-lon"));
       const valid = Date.parse((await panel.getAttribute("data-time"))!);
       const frame = manifest.frames.find((f: any) => Date.parse(f.valid_time) === valid);

@@ -1003,6 +1003,7 @@ export default function Home() {
       {anim === "arome" && aromeUrl && readyKey === `overlay:${aromeUrl}` && aromePoint && (
         <div className="pointer-events-none fixed right-3 top-[115px] z-40 w-[min(360px,calc(100vw-24px))] md:right-4 md:top-[92px]">
           <AromePointPanel point={aromePoint} time={aromeFrames[lIdx]?.valid_time ?? ""}
+            parameterKey={aromeParam} parameterLabel={aromePointRequest?.label}
             value={aromePointQ.data} loading={aromePointQ.isLoading || aromePointQ.isFetching}
             error={aromePointQ.isError} onClose={() => setAromePoint(null)} />
         </div>
