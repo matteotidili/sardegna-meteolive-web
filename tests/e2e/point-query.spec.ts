@@ -146,7 +146,14 @@ for (const mode of ["simple", "advanced"] as const) {
           return !!hit && element.contains(hit) && !hit.closest(".leaflet-control, .stn, .leaflet-marker-icon");
         }, p)) { selected = p; break; }
       }
-      expect(selected, "Un punto libero della mappa deve essere disponibile").toBeTruthy();
+      if (!selected) {
+        const detail = await map.evaluate((element, candidates) => ({
+          viewport: [innerWidth, innerHeight, document.documentElement.clientWidth, document.documentElement.clientHeight],
+          rect: element.getBoundingClientRect().toJSON(),
+          hits: candidates.map(p => ({ ...p, hit: document.elementFromPoint(p.x, p.y)?.outerHTML.slice(0, 350) ?? null })),
+        }), candidates);
+        throw new Error("Nessun punto libero della mappa " + JSON.stringify(detail));
+      }
       const { x, y } = selected!;
       if (info.project.name.includes("mobile")) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y);
       await expect(panel).toBeVisible({ timeout: 60_000 });
