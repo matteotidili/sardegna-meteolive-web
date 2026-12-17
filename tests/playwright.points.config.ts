@@ -4,12 +4,13 @@ export default defineConfig({
   testDir: "./e2e",
   testMatch: "point-query.spec.ts",
   timeout: 180_000,
-  workers: 1,
+  workers: 4,
   reporter: "list",
   use: {
     baseURL: process.env.METEOLIVE_TEST_URL ?? "http://localhost:3000",
     headless: true,
     ignoreHTTPSErrors: true,
+    serviceWorkers: process.env.METEOLIVE_TEST_LOCAL_ORIGIN ? "block" : "allow",
     launchOptions: process.env.PLAYWRIGHT_CHROMIUM_PATH
       ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH } : undefined,
   },

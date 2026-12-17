@@ -87,13 +87,14 @@ for (const mode of ["simple", "advanced"] as const) {
     const manifest = await response.json();
     const proxyResponse = await request.get(DATA + "numeric-proxy.json");
     const proxy = proxyResponse.ok() ? (await proxyResponse.json()).url : "";
-    // The production worker only permits the GitHub Pages origin. Local CI
-    // serves Vite on loopback, so forward the real response and adapt its CORS
-    // header there only. Deployment tests exercise the unmodified response.
-    if (process.env.METEOLIVE_TEST_LOCAL_CORS && proxy) {
-      await page.route(`${proxy}/**`, async route => {
-        const response = await route.fetch();
-        await route.fulfill({ response, headers: { ...response.headers(), "access-control-allow-origin": "*" } });
+    // Serve the build at the production origin in preflight. The numeric
+    // service checks the origin, so its real CORS policy remains in effect.
+    if (process.env.METEOLIVE_TEST_LOCAL_ORIGIN) {
+      await page.route("https://matteotidili.github.io/sardegna-meteolive-web/**", async route => {
+        const url = new URL(route.request().url());
+        const path = url.pathname.slice("/sardegna-meteolive-web/".length);
+        const response = await route.fetch({ url: "http://127.0.0.1:3000/" + path + url.search });
+        await route.fulfill({ response });
       });
     }
     // Keep the real published manifest fixed throughout this test as runs can
@@ -129,7 +130,10 @@ for (const mode of ["simple", "advanced"] as const) {
       await expect.poll(async () => {
         const shown = await output.getAttribute("data-value", { timeout: 1000 }).catch(() => null);
         return shown === null ? Infinity : Math.abs(Number(shown) - expected!);
-      }, { timeout: 60_000 }).toBeLessThan(0.005001);
+      }, { timeout: 25_000 }).toBeLessThan(0.005001).catch(async error => {
+        console.log("Point panel on failure", await panel.innerText());
+        throw error;
+      });
       return Number(await output.getAttribute("data-value"));
     };
     for (const [fx, fy] of [[0.43, 0.42], [0.55, 0.52], [0.48, 0.63]]) {
