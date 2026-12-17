@@ -64,12 +64,39 @@ describe("Radar: valore e scansione coerenti", () => {
 
 
 describe("Timeline radar quantitativa", () => {
-  it("esclude le immagini più recenti del dato SRI anche sul layer VMI", () => {
+  it("allinea ogni layer alla propria scansione numerica", () => {
     const visual = ["2026-11-15T08:40:00Z", "2026-11-15T08:45:00Z", "2026-11-15T08:55:00Z"];
-    const manifest = { ...grid, frames: { ...grid.frames, SRI: [{ time: "2026-11-15T08:40:00.000Z", file: "scan.png" }] } };
-    expect(quantitativeRadarFrames(visual, manifest, "VMI")).toEqual([visual[0]]);
+    const manifest = { ...grid, frames: {
+      SRI: [{ time: "2026-11-15T08:40:00.000Z", file: "sri.png" }],
+      VMI: [{ time: "2026-11-15T08:45:00.000Z", file: "vmi.png" }],
+    } };
+    expect(quantitativeRadarFrames(visual, manifest, "VMI")).toEqual([visual[1]]);
     expect(quantitativeRadarFrames(visual, manifest, "SRI")).toEqual([visual[0]]);
     expect(quantitativeRadarFrames(visual, undefined, "SRI")).toEqual([]);
     expect(quantitativeRadarFrames(visual, manifest, "OPERA")).toEqual([]);
+  });
+});
+
+describe("Riflettività radar puntuale", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it("legge VMI in dBZ dalla sua scansione anche quando SRI è disponibile", async () => {
+    const fetch = vi.fn().mockResolvedValue({ ok: true, blob: async () => new Blob() });
+    vi.stubGlobal("fetch", fetch);
+    vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({ width: 1, height: 1, close() {} }));
+    vi.stubGlobal("document", { createElement: () => ({ getContext: () => ({
+      drawImage() {}, getImageData: () => ({ width: 1, height: 1, data: new Uint8ClampedArray([219, 38, 0, 255]) }),
+    }) }) });
+    const time = "2026-11-14T20:55:00Z";
+    const manifest = { ...grid, grid: { x0_m: -297000, y0_m: -299000, pixel_m: 1000, width: 1, height: 1 },
+      frames: { SRI: [{ time, file: "test-sri.png" }], VMI: [{ time, file: "test-vmi.png" }] } };
+    const series = await radarSeries(manifest, "VMI", time, { lat: 39.25, lon: 9.0667 }, 1);
+    expect(series.at(-1)?.value).toBeCloseTo(-5.4);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(String(fetch.mock.calls[0][0])).toContain("test-vmi.png");
+  });
+  it("annulla le serie obsolete", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(radarSeries(grid, "VMI", "2026-11-14T20:55:00Z", { lat: 39.25, lon: 9.0667 }, 1, controller.signal)).rejects.toThrow();
   });
 });

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Activity, Clock3, MapPin, X } from "lucide-react";
 import { fmtTime } from "@/lib/meteo";
-import { radarCell, selectedRadarSample, useRadarNumericManifest, useRadarPointSeries, type RadarPoint } from "@/lib/radarPoint";
+import { radarCell, selectedRadarSample, useRadarNumericManifest, useRadarPointSeries, type RadarPoint, type RadarPointProduct } from "@/lib/radarPoint";
 
 type Hours = 1 | 2 | 3;
 interface Props {
@@ -25,9 +25,10 @@ export default function RadarPointPanel({ product, time, point, onClose }: Props
   const [showChart, setShowChart] = useState(true);
   const numeric = useRadarNumericManifest(true);
   const manifest = numeric.data;
-  // VMI non contiene un valore di pioggia: per DPC usiamo il prodotto SRI
-  // nativo; OPERA usa il suo prodotto numerico RATE.
-  const pointProduct = product === "OPERA" ? "OPERA" : "SRI";
+  const isOpera = product === "OPERA", isReflectivity = product === "VMI";
+  const pointProduct: RadarPointProduct = isOpera ? "OPERA" : isReflectivity ? "VMI" : "SRI";
+  const unit = isReflectivity ? "dBZ" : "mm/h";
+  const quantity = isReflectivity ? "Riflettività massima verticale" : "Intensità pluviometrica";
   const seriesQ = useRadarPointSeries(manifest, pointProduct, time, point, hours);
   const list = seriesQ.data ?? [];
   const curr = selectedRadarSample(list, time, pointProduct);
@@ -35,7 +36,7 @@ export default function RadarPointPanel({ product, time, point, onClose }: Props
   const inDomain = manifest
     ? (product === "OPERA"
         ? (manifest.opera ? radarCell(point, manifest, "OPERA") !== null : null)
-        : radarCell(point, manifest, "SRI") !== null)
+        : radarCell(point, manifest, pointProduct) !== null)
     : null;
   const [hover, setHover] = useState<number | null>(null);
   useEffect(() => { setHover(null); }, [product, point.lat, point.lon, time, hours]);
@@ -46,7 +47,7 @@ export default function RadarPointPanel({ product, time, point, onClose }: Props
     const valid = vals.filter((v): v is number => v !== null);
     if (!valid.length) return null;
     const maxValue = Math.max(...valid);
-    const ymin = 0;
+    const ymin = Math.min(0, ...valid);
     const ymax = Math.max(maxValue * 1.14, 1);
     const x = (i: number) => 34 + i * 288 / Math.max(1, vals.length - 1);
     const y = (v: number) => 128 - (v - ymin) * 102 / (ymax - ymin);
@@ -70,7 +71,6 @@ export default function RadarPointPanel({ product, time, point, onClose }: Props
     return { vals, ymin, ymax, maxIndex, maxValue, segments, x, y, timeTicks };
   }, [list, hours, product]);
 
-  const isOpera = product === "OPERA";
   const busy = numeric.isLoading || seriesQ.isLoading || seriesQ.isFetching;
   return (
     <div data-testid="radar-point-panel"
@@ -97,12 +97,12 @@ export default function RadarPointPanel({ product, time, point, onClose }: Props
         ) : (
           <>
             <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-2.5">
-              <p className="text-[10px] text-slate-400">Intensità pluviometrica</p>
+              <p className="text-[10px] text-slate-400">{quantity}</p>
               <div className="mt-0.5 flex items-baseline gap-2">
                 <strong data-testid="radar-point-value" className="font-num text-[24px] tabular-nums leading-tight">
                   {busy && !curr ? "…" : intensity == null ? "n.d." : decimal(intensity)}
                 </strong>
-                <span className="text-sm text-slate-300">mm/h</span>
+                <span className="text-sm text-slate-300">{unit}</span>
               </div>
             </div>
             <div className="flex items-center justify-between gap-2 pt-1">
@@ -123,7 +123,7 @@ export default function RadarPointPanel({ product, time, point, onClose }: Props
             {showChart && chart && (
               <div data-testid="radar-point-chart" className="rounded-lg border border-slate-800 bg-slate-900/60 p-1.5">
                 <svg viewBox="0 0 352 184" className="w-full" role="img"
-                  aria-label={`Intensità stimata in mm/h nelle ultime ${hours} ore. Picco ${decimal(chart.maxValue)} mm/h alle ${clock(list[chart.maxIndex].time)} ora italiana.`}>
+                  aria-label={`${quantity} in ${unit} nelle ultime ${hours} ore. Picco ${decimal(chart.maxValue)} ${unit} alle ${clock(list[chart.maxIndex].time)} ora italiana.`}>
                   {[0, 0.5, 1].map((ratio) => {
                     const y = 128 - 102 * ratio;
                     return <g key={ratio}>
@@ -149,7 +149,7 @@ export default function RadarPointPanel({ product, time, point, onClose }: Props
                       stroke={i === chart.maxIndex ? "#fbbf24" : "#0b0f17"} strokeWidth="1"
                       fill={i === chart.maxIndex ? "#fbbf24" : "#7dd3fc"}
                       onPointerEnter={() => setHover(i)} onPointerLeave={() => setHover(null)}>
-                      <title>{clock(list[i].time)} · {decimal(v)} mm/h</title>
+                      <title>{clock(list[i].time)} · {decimal(v)} {unit}</title>
                     </circle>
                   ))}
                   {/* Asse orizzontale: orari locali espliciti con tacche regolari. */}
@@ -167,8 +167,8 @@ export default function RadarPointPanel({ product, time, point, onClose }: Props
                 </svg>
                 <p className="text-[10px] text-slate-300">
                   {hover !== null && chart.vals[hover] !== null
-                    ? `${clock(list[hover].time)} · ${decimal(chart.vals[hover]!)} mm/h`
-                    : `Picco ${decimal(chart.maxValue)} mm/h alle ${clock(list[chart.maxIndex].time)} (ora italiana)`}
+                    ? `${clock(list[hover].time)} · ${decimal(chart.vals[hover]!)} ${unit}`
+                    : `Picco ${decimal(chart.maxValue)} ${unit} alle ${clock(list[chart.maxIndex].time)} (ora italiana)`}
                 </p>
                 <p className="mt-0.5 text-[9px] text-slate-500">Interruzioni nella linea = scansioni mancanti o celle senza dato valido. Non è un pluviogramma.</p>
               </div>
@@ -178,7 +178,7 @@ export default function RadarPointPanel({ product, time, point, onClose }: Props
             <p className="text-[9px] leading-snug text-slate-500">
               {isOpera
                 ? "Fonte quantitativa: prodotto OPERA RATE EUMETNET, griglia numerica originale a 2 km · CC BY 4.0."
-                : "Fonte quantitativa: prodotto Radar-DPC SRI, griglia numerica originale a 1 km · © Dipartimento della Protezione Civile · CC BY-SA 4.0."}
+                : `Fonte quantitativa: prodotto Radar-DPC ${pointProduct}, griglia numerica originale a 1 km · © Dipartimento della Protezione Civile · CC BY-SA 4.0.`}
             </p>
           </>
         )}
