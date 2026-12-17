@@ -1021,7 +1021,7 @@ export default function Home() {
       {windPointEnabled && windPoint && (
         <div className="pointer-events-none fixed right-3 top-[115px] z-40 w-[min(270px,calc(100vw-24px))] md:right-4 md:top-[92px] md:w-[360px]">
           <AromePointPanel point={windPoint} time={windSample?.time || ""} title={`${windSample?.model ?? "Vento modellistico"} · previsione puntuale`}
-            description="Vento a 10 m · griglia pubblicata" testId="wind-point-panel" value={windSample?.value}
+            description="Vento a 10 m · griglia campionata" testId="wind-point-panel" value={windSample?.value}
             loading={false} error={false} onClose={() => setWindPoint(null)} />
         </div>
       )}

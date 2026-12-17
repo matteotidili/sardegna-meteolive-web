@@ -17,8 +17,9 @@ export function windPoint(data: LiveWind, lat: number, lon: number): { time: str
   const vector = fine || nearest(data.field, lat, lon);
   if (!vector) return null;
   const isFine = !!fine || data.outerIsFine, [u, v] = vector;
+  const step = (fine ? data.field.fine! : data.field).grid.step_degrees;
   const speed = Math.hypot(u, v), direction = speed > 1e-8 ? (Math.atan2(-u, -v) * 180 / Math.PI + 360) % 360 : null;
   return { time: (fine ? data.fineTime : data.outerTime) ?? "", model: isFine ? "ICON-2I" : "Open-Meteo · best match",
     value: { key: "wind10", label: "Vento a 10 m", unit: "km/h", value: speed * 3.6, direction_deg: direction,
-      method: "Cella più vicina della griglia pubblicata da Open-Meteo." } };
+      method: `Cella della griglia campionata a ${step.toLocaleString("it-IT")}° via Open-Meteo.` } };
 }
