@@ -1001,7 +1001,7 @@ export default function Home() {
         </div>
       )}
       {anim === "arome" && aromeUrl && readyKey === `overlay:${aromeUrl}` && aromePoint && (
-        <div className="pointer-events-none fixed right-3 top-[115px] z-40 w-[min(360px,calc(100vw-24px))] md:right-4 md:top-[92px]">
+        <div className="pointer-events-none fixed right-3 top-[115px] z-40 w-[min(270px,calc(100vw-24px))] md:right-4 md:top-[92px] md:w-[360px]">
           <AromePointPanel point={aromePoint} time={aromeFrames[lIdx]?.valid_time ?? ""}
             parameterKey={aromeParam} parameterLabel={aromePointRequest?.label}
             value={aromePointQ.data} loading={aromePointQ.isLoading || aromePointQ.isFetching}
@@ -1009,7 +1009,7 @@ export default function Home() {
         </div>
       )}
       {marineOn && marine && marineTime && marineUrl && readyKey === `overlay:${marineUrl}` && marinePoint && (
-        <div className="pointer-events-none fixed right-3 top-[115px] z-40 w-[min(360px,calc(100vw-24px))] md:right-4 md:top-[92px]">
+        <div className="pointer-events-none fixed right-3 top-[115px] z-40 w-[min(270px,calc(100vw-24px))] md:right-4 md:top-[92px] md:w-[360px]">
           <AromePointPanel point={marinePoint} time={marineTime}
             title={marine.model === "ww3" ? "WW3 MEDITA · previsione puntuale" : "SHYFEM · previsione puntuale"}
             description="Dato numerico dal servizio del modello" testId="marine-point-panel"
@@ -1019,7 +1019,7 @@ export default function Home() {
         </div>
       )}
       {windPointEnabled && windPoint && (
-        <div className="pointer-events-none fixed right-3 top-[115px] z-40 w-[min(360px,calc(100vw-24px))] md:right-4 md:top-[92px]">
+        <div className="pointer-events-none fixed right-3 top-[115px] z-40 w-[min(270px,calc(100vw-24px))] md:right-4 md:top-[92px] md:w-[360px]">
           <AromePointPanel point={windPoint} time={windSample?.time || ""} title={`${windSample?.model ?? "Vento modellistico"} · previsione puntuale`}
             description="Vento a 10 m · griglia pubblicata" testId="wind-point-panel" value={windSample?.value}
             loading={false} error={false} onClose={() => setWindPoint(null)} />

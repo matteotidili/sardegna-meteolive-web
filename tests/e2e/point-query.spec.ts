@@ -138,17 +138,15 @@ for (const mode of ["simple", "advanced"] as const) {
       return Number(await output.getAttribute("data-value"));
     };
     for (const [fx, fy] of [[0.43, 0.42], [0.55, 0.52], [0.48, 0.63]]) {
-      const positions = [[fx, fy], ...[0.2, 0.28, 0.34, 0.72, 0.78, 0.84]
-        .flatMap(y => [0.15, 0.35, 0.55, 0.75, 0.9].map(x => [x, y]))];
+      const positions = [[fx, fy], ...Array.from({ length: 49 }, (_, i) => (i + 1) / 50)
+        .flatMap(y => [0.04, 0.1, 0.2, 0.35, 0.55, 0.75, 0.9, 0.96].map(x => [x, y]))
+        .sort((a, b) => Math.hypot(a[0] - fx, a[1] - fy) - Math.hypot(b[0] - fx, b[1] - fy))];
       const candidates = positions.map(([x, y]) => ({ x: box!.x + box!.width * x, y: box!.y + box!.height * y }))
         .filter(p => previousY === null || Math.abs(p.y - previousY) > 20);
-      let selected: { x: number; y: number } | undefined;
-      for (const p of candidates) {
-        if (await map.evaluate((element, p) => {
-          const hit = document.elementFromPoint(p.x, p.y);
-          return !!hit && element.contains(hit) && !hit.closest(".leaflet-control, .stn, .leaflet-marker-icon");
-        }, p)) { selected = p; break; }
-      }
+      const selected = await map.evaluate((element, candidates) => candidates.find(p => {
+        const hit = document.elementFromPoint(p.x, p.y);
+        return !!hit && element.contains(hit) && !hit.closest(".leaflet-control, .stn, .leaflet-marker-icon");
+      }), candidates);
       if (!selected) {
         const detail = await map.evaluate((element, candidates) => ({
           viewport: [innerWidth, innerHeight, document.documentElement.clientWidth, document.documentElement.clientHeight],
