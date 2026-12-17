@@ -17,9 +17,19 @@ describe("interrogazione del vento modellistico", () => {
     expect(windPoint(data, 41, 9)).toMatchObject({ time: "outer", model: "Open-Meteo · best match", value: { value: 7.2, direction_deg: 0 } });
     expect(windPoint(data, 42, 9)).toBeNull();
   });
+  it("non sostituisce una cella ICON mancante con il modello mediterraneo", () => {
+    const fine = field(0.1, [NaN, NaN, 0, 0, 0, 0, 0, 0]);
+    const outer = field(1, [1, 0, 1, 0, 1, 0, 1, 0]);
+    const data: LiveWind = { field: { ...outer, fine }, fineGrid: fine.grid,
+      time: "fine", fineTime: "fine", outerTime: "outer", outerIsFine: false, points: 4 };
+    expect(windPoint(data, 40.1, 8)).toMatchObject({ model: "ICON-2I", value: { value: null } });
+    expect(windPoint({ ...data, field: outer, fineTime: undefined }, 40.1, 8))
+      .toMatchObject({ model: "ICON-2I", value: { value: null } });
+    expect(windPoint(data, 41, 9)).toMatchObject({ model: "Open-Meteo · best match", value: { value: 3.6 } });
+  });
   it("distingue calma e dati mancanti", () => {
     const data: LiveWind = { field: field(1, [0, 0, NaN, NaN, 0, 0, 0, 0]), time: "", outerTime: "", outerIsFine: true, points: 3 };
     expect(windPoint(data, 41, 8)?.value).toMatchObject({ value: 0, direction_deg: null });
-    expect(windPoint(data, 41, 9)).toBeNull();
+    expect(windPoint(data, 41, 9)).toMatchObject({ model: "ICON-2I", value: { value: null } });
   });
 });
