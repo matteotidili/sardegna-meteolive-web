@@ -217,23 +217,69 @@ export default function MapView(props: Props) {
       cb.current.onViewChange({ center: [+c.lat.toFixed(4), +c.lng.toFixed(4)], zoom: m.getZoom() });
       emitBounds();
     });
-    m.on("click", (e: L.LeafletMouseEvent) => {
+    const selectMapPoint = (lat: number, lon: number) => {
       if (cb.current.thermal) {
-        cb.current.onThermalPoint({ lat: e.latlng.lat, lon: e.latlng.lng });
+        cb.current.onThermalPoint({ lat, lon });
         cb.current.onSelect(null);
       } else if (cb.current.radar) {
         cb.current.onSelect(null);
-        cb.current.onRadarPoint({ lat: e.latlng.lat, lon: e.latlng.lng });
+        cb.current.onRadarPoint({ lat, lon });
       } else if (cb.current.aromePointEnabled) {
         cb.current.onSelect(null);
-        cb.current.onAromePoint({ lat: e.latlng.lat, lon: e.latlng.lng });
+        cb.current.onAromePoint({ lat, lon });
       } else if (cb.current.marinePointEnabled) {
         cb.current.onSelect(null);
-        cb.current.onMarinePoint({ lat: e.latlng.lat, lon: e.latlng.lng });
+        cb.current.onMarinePoint({ lat, lon });
       } else if (cb.current.windPointEnabled) {
         cb.current.onSelect(null);
-        cb.current.onWindPoint({ lat: e.latlng.lat, lon: e.latlng.lng });
+        cb.current.onWindPoint({ lat, lon });
       } else cb.current.onSelect(null);
+    };
+    let touch: { x: number; y: number; time: number; moved: boolean } | null = null;
+    let lastTap: { x: number; y: number; time: number } | null = null;
+    const querying = () => !!(cb.current.thermal || cb.current.radar || cb.current.aromePointEnabled
+      || cb.current.marinePointEnabled || cb.current.windPointEnabled);
+    const container = m.getContainer();
+    const touchStart = (e: TouchEvent) => {
+      const target = e.target as Element | null;
+      if (!querying() || e.touches.length !== 1 || target?.closest(".leaflet-control, .stn, .leaflet-marker-icon")) {
+        touch = null;
+        return;
+      }
+      const p = e.touches[0];
+      touch = { x: p.clientX, y: p.clientY, time: Date.now(), moved: false };
+    };
+    const touchMove = (e: TouchEvent) => {
+      if (!touch) return;
+      const p = e.touches[0];
+      if (e.touches.length !== 1 || !p || Math.hypot(p.clientX - touch.x, p.clientY - touch.y) > 10) touch.moved = true;
+    };
+    const touchEnd = (e: TouchEvent) => {
+      const start = touch, p = e.changedTouches[0];
+      touch = null;
+      if (!start || !p || start.moved || Date.now() - start.time > 600 || !querying()) return;
+      const now = Date.now(), previous = lastTap;
+      lastTap = { x: p.clientX, y: p.clientY, time: now };
+      const rect = container.getBoundingClientRect();
+      const point = L.point(p.clientX - rect.left, p.clientY - rect.top);
+      if (previous && now - previous.time < 300 && Math.hypot(p.clientX - previous.x, p.clientY - previous.y) < 12) {
+        m.setZoomAround(point, m.getZoom() + 1);
+        lastTap = null;
+        return;
+      }
+      const geo = m.containerPointToLatLng(point);
+      selectMapPoint(geo.lat, geo.lng);
+    };
+    const touchCancel = () => { touch = null; };
+    container.addEventListener("touchstart", touchStart, { capture: true, passive: true });
+    container.addEventListener("touchmove", touchMove, { capture: true, passive: true });
+    container.addEventListener("touchend", touchEnd, { capture: true, passive: true });
+    container.addEventListener("touchcancel", touchCancel, { capture: true, passive: true });
+    m.on("click", (e: L.LeafletMouseEvent) => {
+      const original = e.originalEvent as MouseEvent;
+      if (lastTap && Date.now() - lastTap.time < 800 && Number.isFinite(original.clientX)
+        && Math.hypot(original.clientX - lastTap.x, original.clientY - lastTap.y) < 35) return;
+      selectMapPoint(e.latlng.lat, e.latlng.lng);
     });
     mapRef.current = m;
     const resize = new ResizeObserver(() => {
@@ -249,6 +295,10 @@ export default function MapView(props: Props) {
       m.fitBounds(MEDITERRANEAN_BOUNDS, { paddingTopLeft: [p.left, p.top], paddingBottomRight: [p.right, p.bottom], duration: 0.6 });
     };
     return () => {
+      container.removeEventListener("touchstart", touchStart, true);
+      container.removeEventListener("touchmove", touchMove, true);
+      container.removeEventListener("touchend", touchEnd, true);
+      container.removeEventListener("touchcancel", touchCancel, true);
       ++aromeTokenRef.current;
       marineRef.current?.destroy(); marineRef.current = null;
       windRef.current?.destroy(); windRef.current = null;
@@ -260,6 +310,16 @@ export default function MapView(props: Props) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const m = mapRef.current;
+    const querying = !!(props.thermal || props.radar || props.aromePointEnabled || props.marinePointEnabled || props.windPointEnabled);
+    if (!m || !querying || !navigator.maxTouchPoints) return;
+    // Touch taps are handled above so adjacent selections cannot become a
+    // Leaflet double-click. Pinch zoom and the zoom controls remain available.
+    m.doubleClickZoom.disable();
+    return () => { m.doubleClickZoom.enable(); };
+  }, [!!props.thermal, !!props.radar, props.aromePointEnabled, props.marinePointEnabled, props.windPointEnabled]);
 
   useEffect(() => {
     const m=mapRef.current,g=markersRef.current;if(!m||!g)return;

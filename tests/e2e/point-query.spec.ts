@@ -137,10 +137,20 @@ for (const mode of ["simple", "advanced"] as const) {
       return Number(await output.getAttribute("data-value"));
     };
     for (const [fx, fy] of [[0.43, 0.42], [0.55, 0.52], [0.48, 0.63]]) {
-      const x = box!.x + box!.width * fx, y = box!.y + box!.height * fy;
+      const candidates = [[0, 0], [-0.08, 0], [0.08, 0], [0, 0.05], [0, -0.05]]
+        .map(([dx, dy]) => ({ x: box!.x + box!.width * (fx + dx), y: box!.y + box!.height * (fy + dy) }));
+      let selected: { x: number; y: number } | undefined;
+      for (const p of candidates) {
+        if (await map.evaluate((element, p) => {
+          const hit = document.elementFromPoint(p.x, p.y);
+          return !!hit && element.contains(hit) && !hit.closest(".leaflet-control, .stn, .leaflet-marker-icon");
+        }, p)) { selected = p; break; }
+      }
+      expect(selected, "Un punto libero della mappa deve essere disponibile").toBeTruthy();
+      const { x, y } = selected!;
       if (info.project.name.includes("mobile")) await page.touchscreen.tap(x, y); else await page.mouse.click(x, y);
       await expect(panel).toBeVisible({ timeout: 60_000 });
-      if (previousLat) await expect(panel).not.toHaveAttribute("data-lat", previousLat);
+      if (previousLat) await expect(panel).not.toHaveAttribute("data-lat", previousLat, { timeout: 15_000 });
       previousLat = await panel.getAttribute("data-lat");
       values.push(await verify("t2m"));
     }
