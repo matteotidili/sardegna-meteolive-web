@@ -72,6 +72,11 @@ interface Props {
   onRadarPoint: (p: RadarPoint) => void;
   aromePointEnabled: boolean;
   onAromePoint: (p: RadarPoint) => void;
+  marinePointEnabled: boolean;
+  onMarinePoint: (p: RadarPoint) => void;
+  windPointEnabled: boolean;
+  onWindPoint: (p: RadarPoint) => void;
+  selectedQueryPoint: RadarPoint | null;
   overlay: { url: string; bounds: [number, number][]; warp: boolean; attribution: string; group?: string; detail?: { url: string; bounds: [number, number][] } } | null;
   marineVectors: GeoJSON.FeatureCollection | null;
   wind: WindField | null;
@@ -222,6 +227,12 @@ export default function MapView(props: Props) {
       } else if (cb.current.aromePointEnabled) {
         cb.current.onSelect(null);
         cb.current.onAromePoint({ lat: e.latlng.lat, lon: e.latlng.lng });
+      } else if (cb.current.marinePointEnabled) {
+        cb.current.onSelect(null);
+        cb.current.onMarinePoint({ lat: e.latlng.lat, lon: e.latlng.lng });
+      } else if (cb.current.windPointEnabled) {
+        cb.current.onSelect(null);
+        cb.current.onWindPoint({ lat: e.latlng.lat, lon: e.latlng.lng });
       } else cb.current.onSelect(null);
     });
     mapRef.current = m;
@@ -783,14 +794,14 @@ export default function MapView(props: Props) {
     if (!m) return;
     radarPointRef.current?.remove();
     radarPointRef.current = null;
-    if (!props.radar || !props.radarPoint) return;
-    const marker = L.circleMarker([props.radarPoint.lat, props.radarPoint.lon], {
+    if (!props.selectedQueryPoint) return;
+    const marker = L.circleMarker([props.selectedQueryPoint.lat, props.selectedQueryPoint.lon], {
       pane: "markerPane", radius: 6, weight: 2, color: "#ffffff",
-      fillColor: "#0ea5e9", fillOpacity: 1, interactive: false,
+      fillColor: "#0ea5e9", fillOpacity: 1, interactive: false, className: "selected-query-marker",
     });
     marker.addTo(m);
     radarPointRef.current = marker;
-  }, [props.radarPoint, props.radar?.product]);
+  }, [props.selectedQueryPoint]);
 
   // AROME wind streamlines
   useEffect(() => {

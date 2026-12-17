@@ -89,6 +89,11 @@ interface Props {
   radar: { product: string; time: string } | null;
   radarPoint: RadarPoint | null;
   onRadarPoint: (point: RadarPoint) => void;
+  aromePointEnabled: boolean;
+  onAromePoint: (point: RadarPoint) => void;
+  marinePointEnabled: boolean;
+  onMarinePoint: (point: RadarPoint) => void;
+  selectedQueryPoint: RadarPoint | null;
   overlay: { url: string; bounds: [number, number][]; warp: boolean; attribution: string; group?: string; detail?: { url: string; bounds: [number, number][] } } | null;
   marineVectors: GeoJSON.FeatureCollection | null;
   opacity: number;
@@ -325,6 +330,12 @@ export default function MapView3D(props: Props) {
       } else if (cb.current.radar) {
         cb.current.onSelect(null);
         cb.current.onRadarPoint({ lat: e.lngLat.lat, lon: e.lngLat.lng });
+      } else if (cb.current.aromePointEnabled) {
+        cb.current.onSelect(null);
+        cb.current.onAromePoint({ lat: e.lngLat.lat, lon: e.lngLat.lng });
+      } else if (cb.current.marinePointEnabled) {
+        cb.current.onSelect(null);
+        cb.current.onMarinePoint({ lat: e.lngLat.lat, lon: e.lngLat.lng });
       } else cb.current.onSelect(null);
     });
     mapControls.zoomIn = () => m.zoomIn();
@@ -751,10 +762,10 @@ export default function MapView3D(props: Props) {
     if (!m) return;
     radarPointRef.current?.remove();
     radarPointRef.current = null;
-    const point = cb.current.radarPoint;
-    if (!point || !cb.current.radar) return;
+    const point = cb.current.selectedQueryPoint;
+    if (!point) return;
     const div = document.createElement("div");
-    div.dataset.testid = "radar-selected-marker-3d";
+    div.dataset.testid = "selected-query-marker-3d";
     div.style.cssText = "pointer-events:none;width:13px;height:13px;border-radius:50%;background:#0ea5e9;border:2px solid white;box-shadow:0 0 8px #000";
     radarPointRef.current = new maplibregl.Marker({ element: div, anchor: "center" })
       .setLngLat([point.lon, point.lat]).addTo(m);
@@ -817,7 +828,7 @@ export default function MapView3D(props: Props) {
   useEffect(syncSatelliteDetail, [props.overlay?.detail?.url, props.overlay?.detail?.bounds.flat().join(","), props.overlay?.group]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(syncMarineVectors, [props.marineVectors]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(syncRadar, [props.radar?.product, props.radar?.time]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(syncRadarPoint, [props.radarPoint, props.radar?.product]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(syncRadarPoint, [props.selectedQueryPoint]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(syncGeo, [props.alerts, props.fires, props.strokes]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(syncWebcams, [props.webcams]);
   useEffect(() => () => { webcamsRef.current.forEach((marker) => { marker.getPopup()?.remove(); marker.remove(); }); }, []);

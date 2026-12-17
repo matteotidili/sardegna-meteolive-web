@@ -3,8 +3,9 @@ import { apiGet } from "@/lib/api";
 import { decodeWind } from "@/lib/windFlow";
 import {
   getAlerts, getArome, getAromeComplete, getDemElevation, getFrp, getModelPoint, getOpera, getRadar, getRain48, getSatellite, getStationHistory,
-  getAromePointValue, getAromeCloudLayerPointValues, getDpcAccumulationTime, getGustGrid, getStations, getWindMeta,
+  getDpcAccumulationTime, getGustGrid, getStations, getWindMeta,
 } from "@/lib/clientData";
+import { readAromePoint, type AromePointRequest } from "@/lib/aromeNumeric";
 import type { PointValue, RadarFrames, Station, WindGrid } from "@/lib/types";
 import { fetchThermalAnalysis, fetchThermalContours } from "@/lib/thermalMaps";
 import { readStationSnapshot, STATION_SNAPSHOT_KEY, writeStationSnapshot } from "@/lib/offlineStations";
@@ -26,25 +27,16 @@ async function getStationsWithOfflineFallback() {
   return data;
 }
 
-export interface AromePointRequest {
-  lat: number; lon: number; url: string; bounds: [number, number][];
-  key: string; label: string; unit: string; stops: [number, [number, number, number]][]; maskUrl?: string; leadHours: number;
-}
-
 export const useAromePoint = (request: AromePointRequest | null) => useQuery<PointValue>({
-  queryKey: ["arome-point", request?.url, request?.key, request?.leadHours, request?.lat.toFixed(4), request?.lon.toFixed(4)],
+  queryKey: ["arome-point", request?.runTime, request?.key, request?.leadHours, request?.lat, request?.lon,
+    ...(request?.key === "cloud_layers"
+      ? ["cloud_low", "cloud_mid", "cloud_high"].map(k => request.fields?.[k]?.index_url)
+      : [request?.fields?.[request?.key === "precip_1h" ? "rain_1h" : request?.key ?? ""]?.index_url,
+         request?.key === "wind10" ? request.fields?.winddir10?.index_url : null])],
   enabled: !!request,
   staleTime: Infinity,
   retry: false,
-  queryFn: async () => {
-    if (request!.key === "cloud_layers") return {
-      key: request!.key, label: request!.label, unit: request!.unit, value: null, direction_deg: null,
-      method: "Composizione RGB dei tre strati; i valori sono percentuali distinte, non una copertura totale.",
-      components: await getAromeCloudLayerPointValues(request!.lat, request!.lon, request!.bounds, request!.leadHours),
-    };
-    return getAromePointValue(request!.lat, request!.lon, request!.url, request!.bounds,
-      request!.key, request!.label, request!.unit, request!.stops, request!.maskUrl, request!.leadHours);
-  },
+  queryFn: ({ signal }) => readAromePoint(request!, signal),
 });
 
 export const useStationHistory = (s: Station | null) =>
@@ -140,11 +132,11 @@ export const useWindField = (
 
 export const useModelPoint = (s: { lat: number; lon: number; last: string | null; id: string } | null) =>
   useQuery({
-    queryKey: ["modelPoint", s?.id, s?.last],
+    queryKey: ["modelPoint", s?.id, s?.last, s?.lat, s?.lon],
     enabled: !!s?.last,
     staleTime: 10 * 60_000,
     retry: false,
-    queryFn: () => getModelPoint(s!.lat, s!.lon, s!.last!),
+    queryFn: ({ signal }) => getModelPoint(s!.lat, s!.lon, s!.last!, signal),
   });
 
 export const useSatellite = (product: string | null) =>

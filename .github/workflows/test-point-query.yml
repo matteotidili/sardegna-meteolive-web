@@ -1,0 +1,55 @@
+name: Test numeric point queries
+
+on:
+  push:
+    branches:
+      - 'fix/**'
+    paths:
+      - 'frontend/**'
+      - 'tests/**'
+      - '.github/workflows/test-point-query.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  point-query:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install and test frontend
+        working-directory: frontend
+        run: |
+          yarn install --frozen-lockfile
+          yarn vitest run
+          yarn build
+      - name: Install browser tests
+        working-directory: tests
+        run: |
+          npm install --no-save --no-audit --no-fund
+          npx playwright install --with-deps chromium webkit
+      - name: Verify numeric fields and browser interactions
+        run: |
+          cd frontend
+          yarn dev --host 127.0.0.1 --port 3000 > /tmp/meteolive-vite.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:3000/ > /dev/null; then break; fi
+            sleep 1
+          done
+          cd ../tests
+          METEOLIVE_TEST_URL=http://127.0.0.1:3000/ npx playwright test --config playwright.points.config.ts
+      - name: Preserve browser diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: point-query-diagnostics
+          path: tests/test-results/
+          if-no-files-found: ignore
+          retention-days: 7

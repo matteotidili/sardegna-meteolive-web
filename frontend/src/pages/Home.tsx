@@ -21,6 +21,7 @@ import { AROME_PRECIP_KEY, NETWORK_META, networkGroup, PARAMS, PARAM_BY_KEY, fmt
 import { mercatorImage } from "@/lib/mercator";
 import { useLightning } from "@/lib/lightning";
 import { useLiveWind } from "@/lib/liveWind";
+import { windPoint as sampleWindPoint } from "@/lib/windPoint";
 import { DEFAULT_CENTER, DEFAULT_ZOOM, MEDITERRANEAN_BOUNDS, mapControls } from "@/lib/mapControls";
 import { regionalSatelliteUrl, satelliteArchiveBoundsForView, satelliteArchiveUrl, satelliteDetailBounds, satelliteDetailProxyUrl, satelliteRegionBounds } from "@/lib/satelliteView";
 import type { Station } from "@/lib/types";
@@ -34,7 +35,7 @@ import MarineLegend from "@/components/MarineLegend";
 import HydroLegend from "@/components/HydroLegend";
 import SandwichLegend from "@/components/SandwichLegend";
 import { useHydrometers } from "@/lib/hydro";
-import { useMarineCatalog, useMarineVectors } from "@/hooks/useMarine";
+import { useMarineCatalog, useMarinePoint, useMarineVectors } from "@/hooks/useMarine";
 import { marineImageUrl, type MarineForcing, type MarineModel, type MarineParameter } from "@/lib/marine";
 import { marineViewportBounds } from "@/lib/marineViewport";
 import { sampleThermalPoint, thermalBounds, thermalRasterUrl, type ThermalVariable } from "@/lib/thermalMaps";
@@ -148,6 +149,8 @@ export default function Home() {
   const [radarIdx, setRadarIdx] = useState<number | null>(null);
   const [radarPoint, setRadarPoint] = useState<RadarPoint | null>(null);
   const [aromePoint, setAromePoint] = useState<RadarPoint | null>(null);
+  const [marinePoint, setMarinePoint] = useState<RadarPoint | null>(null);
+  const [windPoint, setWindPoint] = useState<RadarPoint | null>(null);
   const [leadIdx, setLeadIdx] = useState<number | null>(null);
   const [marineIdx, setMarineIdx] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -177,7 +180,7 @@ export default function Home() {
   } : null,[thermalQ.data,thermalFieldUrl,thermalConfidenceUrl,thermalContoursOn,thermalContoursQ.data]);
   const thermalSample = useMemo(() => thermalPoint && thermalQ.data
     ? sampleThermalPoint(thermalQ.data,thermalVariable,thermalPoint.lat,thermalPoint.lon) : null,[thermalPoint,thermalQ.data,thermalVariable]);
-  const setThermalVariable = (value:ThermalVariable) => {setThermalVariableState(value);setParamKey(value);setThermalPoint(null);};
+  const setThermalVariable = (value:ThermalVariable) => {setThermalVariableState(value);setParamKey(value);};
   const thermalInfo = thermalQ.isLoading ? "Caricamento della griglia e dei metadati…"
     : thermalQ.isError ? "Analisi non disponibile; le osservazioni delle stazioni restano operative."
     : thermalQ.data ? `${thermalQ.data.metadata.observations.filter(o=>o.values[thermalVariable]!=null).length} osservazioni${thermalVariable!=="temp"?` · ${thermalQ.data.metadata.observations.filter(o=>o.values[thermalVariable]!=null&&o.extrema_kind==="strumentale dichiarato dal provider").length} dichiarate dal provider, ${thermalQ.data.metadata.observations.filter(o=>o.values[thermalVariable]!=null&&o.extrema_kind!=="strumentale dichiarato dal provider").length} campionate/parziali`:""} · riferimento ${fmtTime(thermalQ.data.metadata.reference_time)} · generata ${fmtTime(thermalQ.data.metadata.generated_at)} · ${thermalQ.data.metadata.methods_selected[thermalVariable].replaceAll("_"," ")}${thermalQ.isFetching?" · aggiornamento in corso":""}`
@@ -456,6 +459,11 @@ export default function Home() {
     ? marineImageUrl(marineRenderCatalog, marineParam, marineFrames[idx], isDesktop ? 1600 : 1100) : null,
   [marineRenderCatalog, marineFrames, marineParam, isDesktop]);
   const marineUrl = marineOn ? marineUrlAt(mIdx) : null;
+  const marinePointQ = useMarinePoint(marineUrl && readyKey === `overlay:${marineUrl}` ? marineUrl : null, marinePoint);
+  useEffect(() => {
+    if (anim !== "arome") setAromePoint(null);
+    if (anim !== "marine") setMarinePoint(null);
+  }, [anim]);
   const marineDirections = marineOn && marineModel === "ww3" && marineArrows;
   const marineVectorsQ = useMarineVectors(marineTime, Math.round(view.zoom), marineDirections, marine?.run_time);
   const marineGroup = marineUrl && marine ? `marine:${marine.model}:${marineParam}:${marine.forcing ?? ""}:${marine.run_time}` : null;
@@ -701,21 +709,15 @@ export default function Home() {
   // and legend all use the same published parameter definition.
   const aromeManifestParam = aromeParam === AROME_PRECIP_KEY ? "rain_1h" : aromeParam;
   const aromeMeta = arome?.parameters.find((p) => p.key === aromeManifestParam);
-  const aromePointStops = aromeMeta?.stops;
-  const aromePointHasPalette = aromeParam === "cloud_layers" || Boolean(aromePointStops?.length) || Boolean(aromeMeta?.classes?.length);
   const aromePointRequest = useMemo(() => {
-    if (!aromePoint || anim !== "arome" || !aromeUrl || readyKey !== `overlay:${aromeUrl}` || !arome || !aromePointHasPalette) return null;
+    if (!aromePoint || anim !== "arome" || !aromeUrl || readyKey !== `overlay:${aromeUrl}` || !arome) return null;
     return {
-      ...aromePoint, url: aromeUrl, bounds: arome.bounds, key: aromeParam,
+      ...aromePoint, key: aromeParam, runTime: arome.run_time, fields: arome.numeric_fields,
       label: aromeParam === AROME_PRECIP_KEY ? "Precipitazione oraria" : aromeMeta?.label ?? aromeParam,
       unit: aromeParam === AROME_PRECIP_KEY ? "mm" : aromeMeta?.unit ?? "",
-      stops: aromePointStops ?? [],
       leadHours: aromeFrames[lIdx]?.lead_hours ?? 0,
-      maskUrl: aromeParam === AROME_PRECIP_KEY
-        ? arome.product_url_template.replace("{parameter}", "t2m").replace("{lead}", String(aromeFrames[lIdx]?.lead_hours ?? 0).padStart(2, "0"))
-        : undefined,
     };
-  }, [aromePoint, anim, aromeUrl, readyKey, arome, aromeParam, aromePointStops, aromePointHasPalette, aromeMeta, aromeFrames, lIdx]);
+  }, [aromePoint, anim, aromeUrl, readyKey, arome, aromeParam, aromeMeta, aromeFrames, lIdx]);
   const aromePointQ = useAromePoint(aromePointRequest);
   // The selected manifest palette is the legend for the selected AROME layer
   // while its frame loads too; don't leave the unrelated station legend there.
@@ -816,11 +818,9 @@ export default function Home() {
     if (experienceMode !== "simple") return;
     setSelectedId(null);
     setRadarPoint(null);
-    setAromePoint(null);
-    setThermalPoint(null);
-    setRadarIdx(null);
-    setLeadIdx(null);
-    setMarineIdx(null);
+    if (category !== "models") { setAromePoint(null); setMarinePoint(null); }
+    if (category !== "maps") setThermalPoint(null);
+    if (category !== "radar") setRadarIdx(null);
     setPlaying(false);
     if (category === "stations") {
       setAnim("none");
@@ -914,13 +914,20 @@ export default function Home() {
     ? { lat: simpleSelectedPlace.lat, lon: simpleSelectedPlace.lon, name: simpleSelectedPlace.name } : null,
   [experienceMode, simpleSelectedPlace?.id, simpleSelectedPlace?.lat, simpleSelectedPlace?.lon, simpleSelectedPlace?.name]);
   const stationsLayerVisible = stationsVisible && (!thermalEnabled || thermalDisplay !== "field");
+  const windPointEnabled = liveWindOn && !mode3d && !!liveWindQ.data && anim === "none" && !thermalEnabled && !radarLayer && !accumulationLayer;
+  const windSample = windPoint && windPointEnabled && liveWindQ.data ? sampleWindPoint(liveWindQ.data, windPoint.lat, windPoint.lon) : null;
+  useEffect(() => { if (!windPointEnabled) setWindPoint(null); }, [windPointEnabled]);
   const mapProps = {
     satelliteBounds: satProduct ? satDomainBounds ?? shownSat?.overlay.bounds ?? MEDITERRANEAN_BOUNDS : null,
     basemap, stations: visible, param, selectedId, onSelect: setSelectedId, radar: mapRadarLayer,
     radarPoint: radarLayer ? radarPoint : null,
     onRadarPoint: (point: RadarPoint) => { setRadarPoint(point); setAromePoint(null); },
-    aromePointEnabled: anim === "arome" && !!aromeUrl && readyKey === `overlay:${aromeUrl}` && !mode3d,
+    aromePointEnabled: anim === "arome" && !!aromeUrl && readyKey === `overlay:${aromeUrl}`,
+    marinePointEnabled: marineOn && !!marineUrl && readyKey === `overlay:${marineUrl}`,
+    windPointEnabled, onWindPoint: setWindPoint,
+    selectedQueryPoint: thermalEnabled && thermalLayer ? thermalPoint : marineOn ? marinePoint : anim === "arome" ? aromePoint : radarLayer ? radarPoint : windPointEnabled ? windPoint : null,
     onAromePoint: (point: RadarPoint) => { setAromePoint(point); setRadarPoint(null); },
+    onMarinePoint: (point: RadarPoint) => { setMarinePoint(point); setRadarPoint(null); },
     overlay, opacity,
     onLayerReady, fires: null,
     webcams: webcamsOn ? WEBCAMS : [],
@@ -998,6 +1005,23 @@ export default function Home() {
           <AromePointPanel point={aromePoint} time={aromeFrames[lIdx]?.valid_time ?? ""}
             value={aromePointQ.data} loading={aromePointQ.isLoading || aromePointQ.isFetching}
             error={aromePointQ.isError} onClose={() => setAromePoint(null)} />
+        </div>
+      )}
+      {marineOn && marine && marineTime && marineUrl && readyKey === `overlay:${marineUrl}` && marinePoint && (
+        <div className="pointer-events-none fixed right-3 top-[115px] z-40 w-[min(360px,calc(100vw-24px))] md:right-4 md:top-[92px]">
+          <AromePointPanel point={marinePoint} time={marineTime}
+            title={marine.model === "ww3" ? "WW3 MEDITA · previsione puntuale" : "SHYFEM · previsione puntuale"}
+            description="Dato numerico dal servizio del modello" testId="marine-point-panel"
+            value={{ key: marineParam, label: MARINE_LABELS[marineParam].label, unit: MARINE_LABELS[marineParam].unit,
+              value: marinePointQ.data ?? null, direction_deg: null, method: "Servizio WMS GetFeatureInfo · scadenza della mappa." }}
+            loading={marinePointQ.isLoading} error={marinePointQ.isError} onClose={() => setMarinePoint(null)} />
+        </div>
+      )}
+      {windPointEnabled && windPoint && (
+        <div className="pointer-events-none fixed right-3 top-[115px] z-40 w-[min(360px,calc(100vw-24px))] md:right-4 md:top-[92px]">
+          <AromePointPanel point={windPoint} time={windSample?.time || ""} title={`${windSample?.model ?? "Vento modellistico"} · previsione puntuale`}
+            description="Vento a 10 m · griglia pubblicata" testId="wind-point-panel" value={windSample?.value}
+            loading={false} error={false} onClose={() => setWindPoint(null)} />
         </div>
       )}
 

@@ -226,6 +226,38 @@ export function marineImageUrl(catalog: MarineCatalog, parameter: MarineParamete
   return url.href;
 }
 
+/** Query the provider's numeric WMS field at the pixel of the displayed map. */
+export function marineFeatureInfoUrl(imageUrl: string, lat: number, lon: number): string | null {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85.051129) return null;
+  const url = new URL(imageUrl), p = url.searchParams;
+  if (p.get("srs") !== "EPSG:3857" || !p.get("layers") || !p.get("time") || !p.get("run")) return null;
+  const box = (p.get("bbox") ?? "").split(",").map(Number);
+  const width = Number(p.get("width")), height = Number(p.get("height"));
+  if (box.length !== 4 || !box.every(Number.isFinite) || !(box[2] > box[0] && box[3] > box[1])
+    || !Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) return null;
+  const x = mercatorX(lon), y = mercatorY(lat);
+  if (x < box[0] || x > box[2] || y < box[1] || y > box[3]) return null;
+  p.set("request", "GetFeatureInfo");
+  p.set("query_layers", p.get("layers")!);
+  p.set("info_format", "application/json");
+  p.set("feature_count", "1");
+  p.set("x", String(Math.min(width - 1, Math.floor((x - box[0]) / (box[2] - box[0]) * width))));
+  p.set("y", String(Math.min(height - 1, Math.floor((box[3] - y) / (box[3] - box[1]) * height))));
+  return url.href;
+}
+
+export async function getMarinePoint(imageUrl: string, lat: number, lon: number, signal?: AbortSignal): Promise<number | null> {
+  const url = marineFeatureInfoUrl(imageUrl, lat, lon);
+  if (!url) return null;
+  const data = object(await readPublic(url, "json", signal));
+  if (data.type !== "FeatureCollection" || !Array.isArray(data.features)) throw new Error("Risposta numerica marina non valida");
+  if (!data.features.length) return null;
+  const value = object(object(data.features[0]).properties).GRAY_INDEX;
+  if (value == null) return null;
+  if (typeof value !== "number" || !Number.isFinite(value)) throw new Error("Valore numerico marino non valido");
+  return value;
+}
+
 export function marineLegendUrl(parameter: MarineParameter): string {
   const url = wmsUrl("GetLegendGraphic");
   Object.entries({ layer: `meteohub:${LAYERS[parameter]}`, format: "image/png", width: "24", height: "240",

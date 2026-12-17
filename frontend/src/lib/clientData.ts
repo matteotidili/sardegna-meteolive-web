@@ -12,6 +12,7 @@ import type {
 } from "@/lib/types";
 
 import { stationDisplayName } from "@/lib/stationNames";
+import { sampleNumericPoint } from "@/lib/aromeNumeric";
 
 export const DATA_BASE = "https://raw.githubusercontent.com/matteotidili/sardegna-meteolive-data/main/";
 const AROME_NUMERIC_PROXY = (import.meta.env.VITE_AROME_NUMERIC_PROXY ?? "").replace(/\/$/, "");
@@ -477,109 +478,6 @@ function invert(rgb: number[], stops: [number, number[]][]): number | null {
   return Math.sqrt(bestD) <= 14 ? bestV : null;
 }
 
-export async function getAromePointValue(
-  lat: number, lon: number, url: string, bounds: [number, number][],
-  key: string, label: string, unit: string, stops: [number, number[]][], maskUrl?: string, leadHours?: number,
-): Promise<PointValue> {
-  let value: number | null = null;
-  let directionDeg: number | null = null;
-  let decimals = 1;
-  let method = "dato numerico originale non disponibile";
-  const catalog = await forecastJson("forecast-complete.json");
-  const numericKey = key === "precip_1h" ? "rain_1h" : key;
-  const rawNumeric = (catalog.numeric_fields as Record<string, AromeNumericField> | undefined)?.[numericKey];
-  const proxyBase = await numericProxyBase();
-  const numeric = rawNumeric ? proxiedNumericField(rawNumeric, proxyBase) : undefined;
-  if (numeric && Number.isFinite(leadHours)) {
-    try {
-      value = await sampleNumericPoint(numeric, lon, lat, leadHours!);
-      decimals = Math.min(3, Math.max(0, Math.ceil(-Math.log10(numeric.scale))));
-      method = `cella nativa AROME 0,01° · quantizzazione ±${numeric.max_quantization_error} ${unit}`;
-    } catch { method = "dato numerico originale temporaneamente non raggiungibile"; }
-  }
-  if (key === "wind10" && Number.isFinite(leadHours)) {
-    const direction = (catalog.numeric_fields as Record<string, AromeNumericField> | undefined)?.winddir10;
-    if (direction) {
-      try { directionDeg = await sampleNumericPoint(proxiedNumericField(direction, proxyBase), lon, lat, leadHours!); }
-      catch { /* leave direction unavailable if its numeric shard is missing */ }
-    }
-  }
-  return { key, label, unit, value: value === null ? null : Number(value.toFixed(decimals)), direction_deg: directionDeg, method };
-}
-
-export async function getAromeCloudLayerPointValues(lat: number, lon: number, bounds: [number, number][], leadHours: number) {
-  const defs = [["cloud_low", "Nuvolosità bassa"], ["cloud_mid", "Nuvolosità media"], ["cloud_high", "Nuvolosità alta"]] as const;
-  return Promise.all(defs.map(([key, label]) => getAromePointValue(lat, lon, "", bounds, key, label, "%", [], undefined, leadHours)));
-}
-
-type NumericTileEntry = { x: number; y: number; width: number; height: number; offset: number; compressed_bytes: number };
-type NumericIndex = { frames: { lead_hours: number; tiles: NumericTileEntry[] }[] };
-const numericIndexCache = new Map<string, Promise<NumericIndex>>();
-const numericTileCache = new Map<string, Promise<number | null>>();
-
-async function sampleNumericPoint(field: AromeNumericField, lon: number, lat: number, lead: number): Promise<number | null> {
-  const g = field.grid;
-  if (lon < g.west || lon > g.east || lat < g.south || lat > g.north) return null;
-  const shard = field.shards?.find((item) => item.frames.some((frame) => frame.lead_hours === lead));
-  const indexUrl = shard?.index_url ?? field.index_url;
-  const packUrl = shard?.url ?? field.url;
-  let indexTask = numericIndexCache.get(indexUrl);
-  if (!indexTask) {
-    indexTask = fetch(indexUrl).then((r) => { if (!r.ok) throw new Error("indice numerico non disponibile"); return r.json() as Promise<NumericIndex>; })
-      .catch((error) => { numericIndexCache.delete(indexUrl); throw error; });
-    numericIndexCache.set(indexUrl, indexTask);
-    while (numericIndexCache.size > 12) numericIndexCache.delete(numericIndexCache.keys().next().value as string);
-  }
-  const index = await indexTask;
-  const frame = index.frames.find((f) => f.lead_hours === lead);
-  if (!frame) return null;
-  const x = Math.round((lon - g.west) / g.step_degrees);
-  const y = Math.round((g.north - lat) / g.step_degrees);
-  const tileSize = field.tile_size;
-  const tx = Math.floor(x / tileSize) * tileSize, ty = Math.floor(y / tileSize) * tileSize;
-  const tile = frame.tiles.find((t) => t.x === tx && t.y === ty);
-  if (!tile) return null;
-  const localX = x - tile.x, localY = y - tile.y;
-  const key = `${packUrl}|${lead}|${tile.x}|${tile.y}`;
-  let task = numericTileCache.get(key);
-  if (!task) {
-    task = (async () => {
-      const end = tile.offset + tile.compressed_bytes - 1;
-      const response = await fetch(packUrl, { headers: { Range: `bytes=${tile.offset}-${end}` } });
-      if (response.status !== 206) throw new Error("la fonte non supporta richieste Range");
-      const raw = await new Response(response.body!.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
-      const h = tile.height, w = tile.width, count = h * w, maskBytes = Math.ceil(count / 8);
-      const bytes = new Uint8Array(raw);
-      if (field.dtype === "u1") {
-        const valid = (bytes[localY * w + localX >> 3] & (1 << ((localY * w + localX) & 7))) !== 0;
-        if (!valid) return null;
-        return bytes[maskBytes + localY * w + localX] * field.scale + field.offset;
-      }
-      const localIndex = localY * w + localX;
-      const valid = (bytes[1 + (localIndex >> 3)] & (1 << (localIndex & 7))) !== 0;
-      if (!valid) return null;
-      const deltaBytesPerCell = bytes[0];
-      if (deltaBytesPerCell !== 2 && deltaBytesPerCell !== 4) throw new Error("codifica delta non riconosciuta");
-      const originsAt = 1 + maskBytes;
-      const deltaAt = originsAt + h * 2;
-      const view = new DataView(raw);
-      let code = view.getUint16(originsAt + localY * 2, true);
-      for (let col = 1; col <= localX; col++) {
-        const offset = deltaAt + (localY * w + col) * deltaBytesPerCell;
-        code += deltaBytesPerCell === 2 ? view.getInt16(offset, true) : view.getInt32(offset, true);
-      }
-      if (field.circular_period) {
-        const periodCodes = Math.round(field.circular_period / field.scale);
-        code = ((code % periodCodes) + periodCodes) % periodCodes;
-      }
-      return code * field.scale + field.offset;
-    })().catch(() => { numericTileCache.delete(key); return null; });
-    numericTileCache.set(key, task);
-    while (numericTileCache.size > 32) numericTileCache.delete(numericTileCache.keys().next().value as string);
-  }
-  return task;
-}
-
 /** Decode AROME gust palette on the coarser U/V vector grid once per forecast frame. */
 const gustGridCache = new Map<string, Promise<Float32Array | null>>();
 export function getGustGrid(url: string, grid: WindGrid, bounds: [number, number][], stops: [number, number[]][]): Promise<Float32Array | null> {
@@ -609,9 +507,9 @@ export function getGustGrid(url: string, grid: WindGrid, bounds: [number, number
   return task;
 }
 
-const POINT_PARAMS = ["t2m", "rh2m", "wind10", "winddir10", "gust10"];
-export async function getModelPoint(lat: number, lon: number, at: string): Promise<ModelPoint> {
-  const d = await forecastJson();
+const POINT_PARAMS = ["t2m", "rh2m", "wind10", "gust10"];
+export async function getModelPoint(lat: number, lon: number, at: string, signal?: AbortSignal): Promise<ModelPoint> {
+  const d = await forecastJson("forecast-complete.json");
   const proxyBase = await numericProxyBase();
   const target = parse(at) ?? new Date();
   const frames = ((d.frames as Json[]) ?? []).map((f) => ({ f, vt: parse(f.valid_time) })).filter((x) => x.vt) as { f: Json; vt: Date }[];
@@ -632,12 +530,18 @@ export async function getModelPoint(lat: number, lon: number, at: string): Promi
     let decimals = 1;
     if (numeric) {
       try {
-        value = await sampleNumericPoint(numeric, lon, lat, lead);
+        value = await sampleNumericPoint(numeric, lon, lat, lead, iso(parse(d.run_time))!, signal);
         decimals = Math.min(3, Math.max(0, Math.ceil(-Math.log10(numeric.scale))));
         method = `cella nativa AROME 0,01° · quantizzazione ±${numeric.max_quantization_error} ${String(p?.unit ?? "")}`;
-      } catch { method = "dato numerico originale temporaneamente non raggiungibile"; }
+      } catch { signal?.throwIfAborted(); method = "dato numerico originale temporaneamente non raggiungibile"; }
     }
-    return { key, label: String(p?.label ?? key), unit: String(p?.unit ?? ""), value: value === null ? null : Number(value.toFixed(decimals)), direction_deg: null, method };
+    let direction: number | null = null;
+    const rawDirection = (d.numeric_fields as Record<string, AromeNumericField> | undefined)?.winddir10;
+    if (key === "wind10" && rawDirection) {
+      try { direction = await sampleNumericPoint(proxiedNumericField(rawDirection, proxyBase), lon, lat, lead, iso(parse(d.run_time))!, signal); }
+      catch { signal?.throwIfAborted(); }
+    }
+    return { key, label: String(p?.label ?? key), unit: String(p?.unit ?? ""), value: value === null ? null : Number(value.toFixed(decimals)), direction_deg: direction, method };
   };
   const values = (await Promise.all(POINT_PARAMS.map(color))).filter(Boolean) as PointValue[];
 

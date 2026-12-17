@@ -55,7 +55,7 @@ const mkGrid = (west: number, east: number, south: number, north: number, step: 
 const MED: GridSpec = { key: "med-v1", grid: mkGrid(-6, 36, 30, 46, 1), ttlMs: 60 * 60_000 };
 const SARD: GridSpec = { key: "sard-v1", grid: mkGrid(7.75, 10.25, 38.75, 41.5, 0.125), model: "italia_meteo_arpae_icon_2i", ttlMs: 30 * 60_000 };
 
-export interface LiveWind { field: WindField; time: string; points: number }
+export interface LiveWind { field: WindField; time: string; points: number; outerTime: string; fineTime?: string; outerIsFine: boolean }
 
 /** Accepts km/h, matching the flow renderer and the visible legend. */
 export const LIVE_WIND_STOPS: { max: number; color: string; label: string }[] = [
@@ -168,7 +168,8 @@ export function useLiveWind(enabled: boolean) {
   if (med.data || sard.data) {
     const outer = med.data ? toField(MED, med.data) : toField(SARD, sard.data!);
     if (med.data && sard.data) outer.fine = toField(SARD, sard.data);
-    data = { field: outer, time: sard.data?.time || med.data?.time || "", points: (med.data?.points ?? 0) + (sard.data?.points ?? 0) };
+    data = { field: outer, time: sard.data?.time || med.data?.time || "", points: (med.data?.points ?? 0) + (sard.data?.points ?? 0),
+      outerTime: med.data?.time ?? sard.data!.time, fineTime: med.data && sard.data ? sard.data.time : undefined, outerIsFine: !med.data };
   }
   return {
     data,

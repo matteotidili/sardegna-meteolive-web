@@ -1,5 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { getMarineCatalog, getMarineScale, getMarineVectors, marineVectorZoom, type MarineForcing, type MarineModel, type MarineParameter } from "@/lib/marine";
+import { getMarineCatalog, getMarinePoint, getMarineScale, getMarineVectors, marineVectorZoom, type MarineForcing, type MarineModel, type MarineParameter } from "@/lib/marine";
+
+export const useMarinePoint = (url: string | null, point: { lat: number; lon: number } | null) =>
+  useQuery({
+    queryKey: ["marine-point", url, point?.lat, point?.lon],
+    queryFn: ({ signal }) => getMarinePoint(url!, point!.lat, point!.lon, signal),
+    enabled: !!url && !!point,
+    staleTime: Infinity,
+    retry: false,
+  });
 
 export const useMarineCatalog = (model: MarineModel, forcing: MarineForcing, enabled: boolean) =>
   useQuery({
