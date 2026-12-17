@@ -119,13 +119,18 @@ for (const mode of ["simple", "advanced"] as const) {
     const values: number[] = [];
     let previousLat: string | null = null;
     let previousY: number | null = null;
-    const verify = async (parameter: string) => {
+    const verify = async (parameter: string, allowMissing = false) => {
       await expect(panel).toHaveAttribute("data-parameter", parameter === "rain_1h" ? "precip_1h" : parameter, { timeout: 30_000 });
       const lat = Number(await panel.getAttribute("data-lat")), lon = Number(await panel.getAttribute("data-lon"));
       const valid = Date.parse((await panel.getAttribute("data-time"))!);
       const frame = manifest.frames.find((f: any) => Date.parse(f.valid_time) === valid);
       expect(frame).toBeTruthy();
       const expected = await sourceValue(request, manifest, parameter, frame.lead_hours, lat, lon, proxy);
+      if (expected === null && allowMissing) {
+        await expect(panel).toContainText("n.d.", { timeout: 30_000 });
+        await expect(page.getByTestId("model-point-value")).toHaveCount(0);
+        return NaN;
+      }
       expect(expected).not.toBeNull();
       const output = page.getByTestId("model-point-value");
       await expect.poll(async () => {
@@ -182,5 +187,37 @@ for (const mode of ["simple", "advanced"] as const) {
     await expect(panel).toHaveAttribute("data-lat", lat!);
     await expect(panel).toHaveAttribute("data-lon", lon!);
     await verify("wind10");
+    // Exercise every displayed product against its source at the same point.
+    // One browser is sufficient here; the interaction above covers all four.
+    if (info.project.name === "chromium-desktop" && mode === "advanced") {
+      test.setTimeout(900_000);
+      for (const key of Object.keys(manifest.parameters)) {
+        if (key === "t2m" || key === "wind10") continue;
+        const option = page.getByTestId("arome-param-option-" + (key === "rain_1h" ? "precip_1h" : key));
+        const group = option.locator("xpath=ancestor::details[1]");
+        if (await group.getAttribute("open") === null) await group.locator("summary").click();
+        await option.click();
+        await expect(panel).toHaveAttribute("data-lat", lat!);
+        await expect(panel).toHaveAttribute("data-lon", lon!);
+        if (key !== "cloud_layers") {
+          await verify(key, true);
+          continue;
+        }
+        await expect(panel).toHaveAttribute("data-parameter", key, { timeout: 90_000 });
+        const valid = Date.parse((await panel.getAttribute("data-time"))!);
+        const frame = manifest.frames.find((f: any) => Date.parse(f.valid_time) === valid);
+        expect(frame).toBeTruthy();
+        for (const layer of ["cloud_low", "cloud_mid", "cloud_high"]) {
+          const expected = await sourceValue(request, manifest, layer, frame.lead_hours, Number(lat), Number(lon), proxy);
+          const component = page.getByTestId("model-point-component-" + layer);
+          await expect(component).toBeVisible({ timeout: 30_000 });
+          if (expected === null) await expect(component).toContainText("n.d.");
+          else await expect.poll(async () => {
+            const value = await component.getAttribute("data-value");
+            return value === null ? Infinity : Math.abs(Number(value) - expected);
+          }).toBeLessThan(0.000001);
+        }
+      }
+    }
   });
 }
