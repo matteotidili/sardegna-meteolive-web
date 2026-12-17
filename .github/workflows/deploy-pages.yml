@@ -94,3 +94,23 @@ jobs:
           path: tests/test-results/
           if-no-files-found: ignore
           retention-days: 7
+
+  e2e-point-query:
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install Playwright
+        working-directory: tests
+        run: npm install --no-save --no-audit --no-fund
+      - name: Install Chromium and WebKit
+        working-directory: tests
+        run: npx playwright install --with-deps chromium webkit
+      - name: Compare deployed point values with numerical fields
+        working-directory: tests
+        env:
+          METEOLIVE_TEST_URL: ${{ needs.deploy.outputs.page_url }}
+        run: npx playwright test --config playwright.points.config.ts
