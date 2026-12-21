@@ -86,18 +86,6 @@ jobs:
           METEOLIVE_TEST_URL: ${{ needs.deploy.outputs.page_url }}
           PW_PROJECTS: desktop,mobile
         run: npx playwright test e2e/satellite-archive.spec.ts --grep "last archived satellite sequence"
-      - name: Verify CEDOC calendar totals on desktop and mobile
-        working-directory: tests
-        env:
-          METEOLIVE_TEST_URL: ${{ needs.deploy.outputs.page_url }}
-          PW_PROJECTS: desktop,mobile
-        run: npx playwright test e2e/cedoc-calendar.spec.ts
-      - name: Compare published CEDOC totals with the live feed
-        working-directory: tests
-        env:
-          METEOLIVE_TEST_URL: ${{ needs.deploy.outputs.page_url }}
-          PW_PROJECTS: desktop,mobile
-        run: npx playwright test e2e/cedoc-live.spec.ts
       - name: Preserve Playwright diagnostics and mobile screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -126,3 +114,30 @@ jobs:
         env:
           METEOLIVE_TEST_URL: ${{ needs.deploy.outputs.page_url }}
         run: npx playwright test --config playwright.points.config.ts
+
+  e2e-cedoc:
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install Playwright test runner
+        working-directory: tests
+        run: npm install --no-save --no-audit --no-fund
+      - name: Install Chromium
+        working-directory: tests
+        run: npx playwright install --with-deps chromium
+      - name: Verify CEDOC calendar totals on desktop and mobile
+        working-directory: tests
+        env:
+          METEOLIVE_TEST_URL: ${{ needs.deploy.outputs.page_url }}
+          PW_PROJECTS: desktop,mobile
+        run: npx playwright test e2e/cedoc-calendar.spec.ts
+      - name: Compare published CEDOC totals with the live feed
+        working-directory: tests
+        env:
+          METEOLIVE_TEST_URL: ${{ needs.deploy.outputs.page_url }}
+          PW_PROJECTS: desktop,mobile
+        run: npx playwright test e2e/cedoc-live.spec.ts

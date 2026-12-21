@@ -147,7 +147,10 @@ test("mobile category buttons open their contextual panels and expose each produ
     await page.screenshot({ path: `test-results/mobile-category-${category}.png` });
     if (category === "stations") {
       const stationParameters = sheet.locator('[data-testid^="mobile-station-param-"]');
-      await expect(stationParameters).toHaveCount(19);
+      await expect(stationParameters).toHaveCount(21);
+      for (const key of ["rain_3d", "rain_4d"]) {
+        await expect(sheet.getByTestId("mobile-station-param-" + key)).toBeVisible();
+      }
       await expect(page.getByTestId("mobile-station-param-temp")).toBeVisible();
       await expect(page.getByTestId("network-toggle-all")).toBeVisible({ timeout: 30_000 });
       await expect(page.getByTestId("station-search-input")).toBeVisible({ timeout: 30_000 });
