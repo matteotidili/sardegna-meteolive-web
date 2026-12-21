@@ -4,8 +4,9 @@ import { useSatelliteStack } from "@/hooks/useSatelliteStack";
 import { createSatellitePrefetchScheduler, satelliteCache, satellitePrefetchBudget, satelliteStackUrl, satelliteSandwichUrl, sandwichDaylight } from "@/lib/satelliteImages";
 import { preloadOverlayImage } from "@/lib/overlayImage";
 import { prefetchDpcFrame } from "@/lib/dpcRadar";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Settings2, List, RefreshCw, Map as MapIcon, Plus, Minus, LocateFixed, Box, MonitorPlay, PanelLeftOpen, PanelLeftClose, Grid2x2, Radar, Satellite, CloudSun, MoreHorizontal, X } from "lucide-react";
+import { ParameterPicker, StationParameters } from "@/components/StationParameters";
 import OpsClock from "@/components/OpsClock";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -17,7 +18,7 @@ import HealthDialog from "@/components/HealthDialog";
 import { AromeLegend, DpcAccumulationLegend, LightningLegend, LiveWindLegend, OperaLegend, RadarLegend, StationLegend, ThermalMapLegend } from "@/components/Legends";
 import { useAlerts, useAromeComplete, useAromePoint, useDpcAccumulation, useRadar, useRain48, useStations, useWindField, useWindMeta, useThermalAnalysis, useThermalContours } from "@/hooks/useMeteo";
 import { useIsDesktop, usePersistentState } from "@/hooks/usePersistentState";
-import { AROME_PRECIP_KEY, NETWORK_META, isMultiDayRain, networkGroup, PARAMS, PARAM_BY_KEY, fmtDayTime, fmtTime, stationParameterLabel, type ParamKey } from "@/lib/meteo";
+import { AROME_PRECIP_KEY, NETWORK_META, isMultiDayRain, networkGroup, PARAMS, PARAM_BY_KEY, fmtDayTime, fmtTime, stationParameterLabel, type ParamDef, type ParamKey } from "@/lib/meteo";
 import { mercatorImage } from "@/lib/mercator";
 import { useLightning } from "@/lib/lightning";
 import { useLiveWind } from "@/lib/liveWind";
@@ -39,7 +40,7 @@ import { useMarineCatalog, useMarinePoint, useMarineVectors } from "@/hooks/useM
 import { marineImageUrl, type MarineForcing, type MarineModel, type MarineParameter } from "@/lib/marine";
 import { marineViewportBounds } from "@/lib/marineViewport";
 import { sampleThermalPoint, thermalBounds, thermalRasterUrl, type ThermalVariable } from "@/lib/thermalMaps";
-import { PwaInstallControls } from "@/components/PwaLifecycle";
+import { PwaInstallControls, PwaLifecycle } from "@/components/PwaLifecycle";
 import { AccessibilitySettings, SimpleExperience, SimpleWeatherCard } from "@/components/SimpleExperience";
 import MUNICIPALITIES from "@/data/sardegna-comuni.json";
 import { distanceKm, searchPlaces, type Municipality, type SearchPlace } from "@/lib/localitySearch";
@@ -946,10 +947,15 @@ export default function Home() {
     showStations:stationsLayerVisible && (experienceMode !== "simple" || (anim === "none" && !thermalEnabled && !accumulationProduct)),
     onThermalPoint:setThermalPoint,
   };
+  const sandwichLegend = satProduct === "sandwich" && sat && <SandwichLegend
+    time={shownSat?.time ?? satFrames[sIdx]}
+    daylight={sandwichDaylight(shownSat?.time ?? satFrames[sIdx] ?? "")}
+  />;
   const legends = (
     <>
       {thermalLayer && thermalEnabled && thermalDisplay !== "stations" && <div className="mb-1"><ThermalMapLegend title={thermalVariable==="temp"?"Temperatura interpolata":thermalVariable==="tmin"?"Minima giornaliera interpolata":"Massima giornaliera interpolata"} /></div>}
       {anim === "arome" ? aromeLegend : stationsLayerVisible && <StationLegend param={param} showHistoricDay={(param.key === "rain_today" || isMultiDayRain(param)) && visible.some((station) => stationParameterLabel(station, param) !== param.label)} />}
+      {sandwichLegend}
       {hydrometersOn && <HydroLegend count={hydrometersQ.data?.length ?? 0} />}
       {accumulationLayer && <DpcAccumulationLegend product={accumulationLayer.product} time={accumulationLayer.time} />}
       {liveWindOn && !mode3d && <LiveWindLegend time={liveWindQ.isError ? "non disponibile" : liveWindTime} />}
@@ -957,17 +963,17 @@ export default function Home() {
     </>
   );
 
+  const pickParameter = (item: ParamDef) => {
+    if (experienceMode === "simple") activateSimpleProduct("stations");
+    const isIspra = item.key === "water_temp_c" || item.key === "sea_level_m";
+    setShowIspraBuoys(!!item.marine && isIspra);
+    setShowRonBuoys(!!item.marine && !isIspra);
+    setParamKey(item.key);
+  };
+  const parameterPicker = <ParameterPicker active={param} onPick={pickParameter} />;
   const simpleStationParameters = (onSelected: () => void) => (
     <div className="space-y-3" data-testid="simple-station-parameters">
-      <p className="text-sm text-slate-300">Scegli quale dato mostrare sulla mappa.</p>
-      <div className="grid grid-cols-2 gap-2">{PARAMS.map((item) => <button key={item.key} type="button" data-testid={`simple-param-${item.key}`} aria-pressed={paramKey === item.key} onClick={() => {
-        activateSimpleProduct("stations");
-        if (item.marine) {
-          const isIspraParameter = item.key === "water_temp_c" || item.key === "sea_level_m";
-          setShowIspraBuoys(isIspraParameter); setShowRonBuoys(!isIspraParameter);
-        } else { setShowIspraBuoys(false); setShowRonBuoys(false); }
-        setParamKey(item.key); onSelected();
-      }} className={cn("min-h-12 rounded-xl border px-3 text-left text-sm font-semibold", paramKey === item.key ? "border-sky-400 bg-sky-700 text-white" : "border-slate-600 bg-slate-900 text-slate-100")}>{item.label}</button>)}</div>
+      <StationParameters prefix="simple-param-" active={param} onPick={item => { pickParameter(item); onSelected(); }} />
       <div className="flex items-center justify-between rounded-xl border border-slate-700 bg-slate-900 px-3 py-2"><span className="text-sm">Mostra i valori delle centraline</span><button type="button" data-testid="simple-stations-visibility" aria-pressed={stationsVisible} onClick={() => setStationsVisible((value) => !value)} className="min-h-11 min-w-16 rounded-lg border border-slate-600 px-3 font-semibold">{stationsVisible ? "Sì" : "No"}</button></div>
     </div>
   );
@@ -977,8 +983,30 @@ export default function Home() {
     text: simpleTextSize, contrast: simpleHighContrast, markers: simpleLargeMarkers, reduceMotion: simpleReducedMotion,
   };
 
+  // Alert text, accessibility settings and safe areas can change the bar height.
+  const shell = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const root = shell.current;
+    const bar = root?.querySelector("header.meteo-header");
+    const notices = root?.querySelector(".app-notices");
+    if (!root || !bar || !notices) return;
+    const measure = () => {
+      const bottom = Math.ceil(bar.getBoundingClientRect().bottom);
+      root.style.setProperty("--menu-end", bottom + "px");
+      root.style.setProperty("--notices-height", Math.ceil(notices.getBoundingClientRect().height) + "px");
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    observer.observe(notices);
+    window.addEventListener("resize", measure);
+    return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
+  }, [experienceMode]);
+  useEffect(() => { if (isDesktop) setSheet("none"); }, [isDesktop]);
+
   return (
-    <div data-testid="app-root" data-wall={wallOn ? "on" : "off"} data-experience-mode={experienceMode} className={cn("app-shell fixed inset-0 h-[100dvh] overflow-hidden bg-[#0B0F17]", wallOn && "wall", `accessibility-text-${simpleTextSize}`, simpleHighContrast && "accessibility-high-contrast", simpleLargeMarkers && "accessibility-large-markers", simpleReducedMotion && "accessibility-reduced-motion")}>
+    <div ref={shell} data-testid="app-root" data-wall={wallOn ? "on" : "off"} data-experience-mode={experienceMode} className={cn("app-shell fixed inset-0 h-[100dvh] overflow-hidden bg-[#0B0F17]", wallOn && "wall", `accessibility-text-${simpleTextSize}`, simpleHighContrast && "accessibility-high-contrast", simpleLargeMarkers && "accessibility-large-markers", simpleReducedMotion && "accessibility-reduced-motion")}>
+      <div className="app-notices"><PwaLifecycle /></div>
       {mode3d
         ? <Suspense fallback={<div className="fixed inset-0 grid place-items-center text-sm text-slate-300" role="status">Caricamento vista 3D…</div>}>
           <MapView3D key={`3d-${basemap}`} {...mapProps} onUnavailable={() => setMode3d(false)} />
@@ -994,19 +1022,14 @@ export default function Home() {
           <button type="button" aria-label="Chiudi interrogazione interpolata" onClick={()=>setThermalPoint(null)} className="rounded-md px-2 py-1 text-slate-300 hover:bg-slate-800">×</button></div>
       </div>}
 
-      {satProduct === "sandwich" && sat && <SandwichLegend
-        time={shownSat?.time ?? satFrames[sIdx]}
-        daylight={sandwichDaylight(shownSat?.time ?? satFrames[sIdx] ?? "")}
-      />}
-
       {displayedRadar && radarPoint && (
-        <div className="pointer-events-none fixed right-3 top-[115px] z-40 w-[min(360px,calc(100vw-24px))] md:right-4 md:top-[92px]">
+        <div className="point-popup pointer-events-none z-40 w-[360px]">
           <RadarPointPanel product={displayedRadar.product} time={displayedRadar.time}
             point={radarPoint} onClose={() => setRadarPoint(null)} />
         </div>
       )}
       {anim === "arome" && aromeUrl && readyKey === `overlay:${aromeUrl}` && aromePoint && (
-        <div className="pointer-events-none fixed right-3 top-[115px] z-40 w-[min(270px,calc(100vw-24px))] md:right-4 md:top-[92px] md:w-[360px]">
+        <div className="point-popup pointer-events-none z-40 w-[270px] md:w-[360px]">
           <AromePointPanel point={aromePoint} time={aromeFrames[lIdx]?.valid_time ?? ""}
             parameterKey={aromeParam} parameterLabel={aromePointRequest?.label}
             value={aromePointQ.data} loading={aromePointQ.isLoading || aromePointQ.isFetching}
@@ -1014,7 +1037,7 @@ export default function Home() {
         </div>
       )}
       {marineOn && marine && marineTime && marineUrl && readyKey === `overlay:${marineUrl}` && marinePoint && (
-        <div className="pointer-events-none fixed right-3 top-[115px] z-40 w-[min(270px,calc(100vw-24px))] md:right-4 md:top-[92px] md:w-[360px]">
+        <div className="point-popup pointer-events-none z-40 w-[270px] md:w-[360px]">
           <AromePointPanel point={marinePoint} time={marineTime}
             title={marine.model === "ww3" ? "WW3 MEDITA · previsione puntuale" : "SHYFEM · previsione puntuale"}
             description="Dato numerico dal servizio del modello" testId="marine-point-panel"
@@ -1024,7 +1047,7 @@ export default function Home() {
         </div>
       )}
       {windPointEnabled && windPoint && (
-        <div className="pointer-events-none fixed right-3 top-[115px] z-40 w-[min(270px,calc(100vw-24px))] md:right-4 md:top-[92px] md:w-[360px]">
+        <div className="point-popup pointer-events-none z-40 w-[270px] md:w-[360px]">
           <AromePointPanel point={windPoint} time={windSample?.time || ""} title={`${windSample?.model ?? "Vento modellistico"} · previsione puntuale`}
             description="Vento a 10 m · griglia campionata" testId="wind-point-panel" value={windSample?.value}
             loading={false} error={false} onClose={() => setWindPoint(null)} />
@@ -1032,37 +1055,31 @@ export default function Home() {
       )}
 
       {/* ---------- top HUD ---------- */}
-      {experienceMode === "advanced" && <header className="pointer-events-none fixed inset-x-2 top-[calc(env(safe-area-inset-top)+0.5rem)] z-30 flex flex-col gap-2 md:inset-x-4 md:top-3">
-        <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/90 px-2.5 py-2 shadow-2xl shadow-black/50 backdrop-blur-xl md:px-3">
+      {experienceMode === "advanced" && <header className="meteo-header advanced-header">
           <div data-testid="app-header-brand" className="flex shrink-0 items-center gap-2 pr-1">
             <div className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-sky-500 to-cyan-700 font-heading text-sm font-bold text-white shadow-lg shadow-sky-900/50">SM</div>
-            <div className="hidden leading-tight sm:block">
+            <div className="brand-copy leading-tight">
               <div className="font-heading text-[15px] font-semibold tracking-tight">Sardegna MeteoLive</div>
               <div data-testid="app-header-subtitle" className="text-[10px] uppercase tracking-[0.18em] text-slate-400">Sala operativa · Nowcasting</div>
             </div>
           </div>
-          <div data-testid="parameter-selector-bar" className="no-scrollbar flex min-w-0 flex-1 gap-1 overflow-x-auto rounded-lg border border-slate-800/80 bg-slate-950/60 p-1">
-            {PARAMS.filter((p) => !p.marine).map((p) => (
-              <button key={p.key} data-testid={`parameter-chip-${p.key}`} aria-pressed={p.key === paramKey} onClick={() => { setShowIspraBuoys(false); setShowRonBuoys(false); setParamKey(p.key); }}
-                className={cn("shrink-0 rounded-md px-2.5 py-1 text-xs transition-colors duration-150",
-                  p.key === paramKey ? "bg-sky-600 font-medium text-white shadow-sm shadow-sky-500/30" : "text-slate-300 hover:bg-slate-800 hover:text-slate-100")}>
-                {p.label}
-              </button>
-            ))}
-          </div>
+        <div className="menu-alert">
+          <AlertBanner data={alertsQ.isError ? { source: "", feed_updated: null, generated_at: null, active_count: 0, upcoming_count: 0, max_level: 0, warnings: [], available: false } : alertsQ.data} />
+        </div>
+        {parameterPicker}
           {wallOn && <OpsClock />}
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="menu-actions">
             <button type="button" data-testid="advanced-accessibility-open" aria-label="Impostazioni di accessibilità" onClick={() => setAccessibilityOpen(true)} className="grid size-11 place-items-center rounded-lg border border-slate-600 bg-slate-950/70 text-slate-100 hover:border-sky-400"><Settings2 className="size-5" /></button>
             <button type="button" data-testid="advanced-simple-toggle" onClick={() => { setExperienceMode("simple"); setSheet("none"); }} className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-slate-600 bg-slate-950/70 px-2 text-sm text-slate-100 hover:border-sky-400"><span>Semplice</span></button>
             {isDesktop && (
-              <button data-testid="wall-mode-toggle" aria-pressed={wallOn} onClick={toggleWall} title={wallOn ? "Esci dalla modalità sala" : "Modalità sala: schermo intero per monitor di sala operativa"}
+              <button aria-label={wallOn ? "Esci dalla modalità sala" : "Modalità sala"} data-testid="wall-mode-toggle" aria-pressed={wallOn} onClick={toggleWall} title={wallOn ? "Esci dalla modalità sala" : "Modalità sala: schermo intero per monitor di sala operativa"}
                 className={cn("inline-flex h-8 items-center gap-1.5 rounded-lg border px-2 text-xs transition-colors",
                   wallOn ? "border-sky-600 bg-sky-600/20 text-sky-200 hover:bg-sky-600/30" : "border-slate-700 bg-slate-950/50 text-slate-300 hover:bg-slate-800 hover:text-sky-300")}>
                 <MonitorPlay className="size-3.5" /><span className="hidden xl:inline">{wallOn ? "Esci sala" : "Modalità sala"}</span>
               </button>
             )}
             <Select value={basemap} onValueChange={(v: string) => setBasemap(v as Basemap)}>
-              <SelectTrigger data-testid="basemap-selector-dropdown" size="sm" className="h-8 border-slate-700 bg-slate-950/50 text-xs">
+              <SelectTrigger aria-label={`Mappa di base, ${BASEMAP_LABEL[basemap]}`} data-testid="basemap-selector-dropdown" size="sm" className="h-8 border-slate-700 bg-slate-950/50 text-xs">
                 <MapIcon className="size-3.5" />
                 <span className="hidden md:inline"><SelectValue>{(v) => BASEMAP_LABEL[v as Basemap]}</SelectValue></span>
               </SelectTrigger>
@@ -1075,14 +1092,16 @@ export default function Home() {
             <HealthDialog networks={stationsQ.data?.networks} stationsError={stationsQ.isError} arome={arome} alerts={alertsQ.data}
               radar={radarQ.data} rain48={rain48Q.data} serverTime={stationsQ.data?.server_time} updatedAt={stationsQ.dataUpdatedAt} />
             <button data-testid="refresh-data-btn" onClick={() => void stationsQ.refetch()} aria-label="Aggiorna dati"
-              className="hidden h-8 items-center rounded-lg border border-slate-700 bg-slate-950/50 px-2 text-slate-300 transition-colors hover:bg-slate-800 hover:text-sky-300 sm:inline-flex">
+              className="inline-flex h-8 items-center rounded-lg border border-slate-700 bg-slate-950/50 px-2 text-slate-300 transition-colors hover:bg-slate-800 hover:text-sky-300 sm:inline-flex">
               <RefreshCw className={cn("size-3.5", stationsQ.isFetching && "animate-spin")} />
             </button>
           </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <AlertBanner data={alertsQ.isError ? { source: "", feed_updated: null, generated_at: null, active_count: 0, upcoming_count: 0, max_level: 0, warnings: [], available: false } : alertsQ.data} />
-        </div>
+        {isDesktop && <div data-testid="parameter-selector-bar" role="group" aria-label="Parametri atmosferici" className="station-strip">
+          {PARAMS.filter(p => !p.marine).map(p =>
+            <button type="button" key={p.key} data-testid={`parameter-chip-${p.key}`}
+              aria-pressed={p.key === paramKey} onClick={() => pickParameter(p)}>{p.label}</button>
+          )}
+        </div>}
       </header>}
 
       <Sheet open={accessibilityOpen && experienceMode === "advanced"} onOpenChange={setAccessibilityOpen}>
@@ -1100,21 +1119,23 @@ export default function Home() {
       {/* ---------- desktop panels ---------- */}
       {experienceMode === "advanced" && isDesktop && (
         <>
+          <div className="layer-stack">
           {wallOn && (
             <button data-testid="wall-layers-toggle" aria-pressed={wallLayers} onClick={() => setWallLayers(!wallLayers)}
-              className="fixed left-4 top-[124px] z-30 inline-flex h-9 items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/92 px-3 text-xs text-slate-200 shadow-xl backdrop-blur-xl transition-colors hover:border-sky-700 hover:text-sky-200">
+              className="self-start shrink-0 inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/92 px-3 text-xs text-slate-200 shadow-xl backdrop-blur-xl transition-colors hover:border-sky-700 hover:text-sky-200">
               {wallLayers ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />} Layer {anim !== "none" && <span className="size-1.5 rounded-full bg-sky-400" />}
             </button>
           )}
-          {(!wallOn || wallLayers) && <aside className={cn("thin-scroll fixed bottom-4 left-4 z-20 w-72", "overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900/92 p-3 shadow-2xl shadow-black/60 backdrop-blur-xl", wallOn ? "top-[170px]" : "top-[124px]")} data-testid="desktop-layer-panel" style={{ maxHeight: wallOn ? "calc(100vh - 186px - 90px)" : "calc(100vh - 140px - 90px)" }}>
+          {(!wallOn || wallLayers) && <aside data-testid="desktop-layer-panel" className="thin-scroll min-h-0 flex-1 overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900/92 p-3 shadow-2xl shadow-black/60 backdrop-blur-xl">
             {layerPanel()}
           </aside>}
-          <aside className="fixed bottom-4 right-4 top-[124px] z-20 flex w-[340px] flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/92 shadow-2xl shadow-black/60 backdrop-blur-xl" data-testid="desktop-station-panel">
+          <div className="layer-legends thin-scroll">{legends}</div>
+          </div>
+          <aside className="station-stack fixed bottom-4 right-4 z-20 flex w-[340px] flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/92 shadow-2xl shadow-black/60 backdrop-blur-xl" data-testid="desktop-station-panel">
             {selected && <Suspense fallback={null}><StationCard station={selected} param={param} onClose={() => setSelectedId(null)} className="m-2 mb-0 shrink-0 rounded-xl" /></Suspense>}
             {stationList}
           </aside>
-          <div className="fixed bottom-4 left-4 z-20 w-72">{legends}</div>
-          <div className="pointer-events-none fixed bottom-4 left-[316px] right-[372px] z-20 flex justify-center">
+          <div className="desktop-timeline pointer-events-none fixed bottom-4 z-20 flex justify-center">
             <div className="w-full max-w-2xl">{timeline}</div>
           </div>
         </>
@@ -1126,7 +1147,7 @@ export default function Home() {
           <div className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-2 right-2 z-20 flex flex-col gap-2" data-testid="mobile-map-controls">
             {selected && <Suspense fallback={null}><StationCard station={selected} param={param} onClose={() => setSelectedId(null)} className="max-h-[45vh] overflow-y-auto" /></Suspense>}
             {timeline}
-            {!selected && <div className="self-start">{legends}</div>}
+            <div className="mobile-legends self-start">{selected ? sandwichLegend : legends}</div>
             {sheet !== "none" && <Sheet open modal={false} onOpenChange={(open) => { if (!open) setSheet("none"); }}>
               <SheetContent side="bottom" showCloseButton={false} data-testid="mobile-bottom-sheet" data-category={sheet} data-snap={sheetSnap} className="mobile-bottom-sheet overflow-hidden rounded-t-2xl border-slate-800 bg-slate-900 p-0 text-slate-100">
                 <div className="mobile-sheet-grab-zone px-4 pt-2" onTouchStart={(event) => { sheetTouchStart.current = event.touches[0]?.clientY ?? null; }} onTouchEnd={(event) => {
@@ -1149,21 +1170,7 @@ export default function Home() {
                   {sheet === "stations" ? <>
                     <div className="space-y-3 px-4 pb-3">
                       <section aria-label="Parametro meteorologico">
-                        <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">Parametro</div>
-                        {[["Atmosfera e precipitazioni", PARAMS.filter((item) => !item.marine)], ["Parametri marini", PARAMS.filter((item) => item.marine)]].map(([group, items]) => <div key={group as string} className="mb-2 last:mb-0">
-                          <div className="mb-1 text-[10px] text-slate-500">{group as string}</div>
-                          <div className="grid grid-cols-2 gap-1.5">
-                            {(items as typeof PARAMS).map((item) => <button key={item.key} type="button" data-testid={`mobile-station-param-${item.key}`} aria-pressed={paramKey === item.key}
-                              onClick={() => {
-                                if (item.marine) {
-                                  const isIspraParameter = item.key === "water_temp_c" || item.key === "sea_level_m";
-                                  setShowIspraBuoys(isIspraParameter); setShowRonBuoys(!isIspraParameter);
-                                } else { setShowIspraBuoys(false); setShowRonBuoys(false); }
-                                setParamKey(item.key);
-                              }}
-                              className={cn("min-h-11 rounded-lg border px-2 text-left text-xs", paramKey === item.key ? "border-sky-500 bg-sky-600/20 text-sky-100" : "border-slate-700 bg-slate-950/50 text-slate-300")}>{item.label}</button>)}
-                          </div>
-                        </div>)}
+                        <StationParameters prefix="mobile-station-param-" active={param} onPick={pickParameter} />
                       </section>
                       <div className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/50 px-3 py-2">
                         <span className="text-xs text-slate-200">Mostra centraline sulla mappa</span>
@@ -1192,7 +1199,7 @@ export default function Home() {
         </>
       )}
 
-      {experienceMode === "simple" && <SimpleExperience
+      {experienceMode === "simple" && <SimpleExperience parameterPicker={parameterPicker}
         results={simpleSearchResults}
         favorites={simpleFavorites}
         favoriteSummaries={simpleFavoriteSummaries}
@@ -1217,7 +1224,7 @@ export default function Home() {
         onBasemapChange={setBasemap}
         onResetMap={() => mapControls.fitSardinia()}
       >
-        <div className="pointer-events-none fixed inset-x-2 bottom-[calc(4.2rem+env(safe-area-inset-bottom))] z-20 mx-auto flex max-h-[43dvh] max-w-2xl flex-col gap-2 md:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:right-6 md:left-auto md:max-h-[48dvh] md:w-[min(34rem,calc(100vw-3rem))]">
+        <div className="simple-bottom-controls pointer-events-none fixed inset-x-2 bottom-[calc(4.2rem+env(safe-area-inset-bottom))] z-20 mx-auto flex max-h-[43dvh] max-w-2xl flex-col gap-2 md:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:right-6 md:left-auto md:max-h-[48dvh] md:w-[min(34rem,calc(100vw-3rem))]">
           {simpleSelectedPlace && <SimpleWeatherCard place={simpleSelectedPlace} station={simpleCardStation} param={param} distanceKm={simpleCardDistance} timeLabel={simpleCardTime}
             favorite={simpleFavorites.some((item) => item.id === simpleSelectedPlace.id)} onFavorite={() => toggleSimpleFavorite(simpleSelectedPlace)}
             onClose={() => { setSimplePlace(null); setSelectedId(null); }} nearby={simpleCardNearby} onPickStation={(station) => chooseSimplePlace({
@@ -1225,14 +1232,14 @@ export default function Home() {
             })} />}
           {isMultiDayRain(param) && stationsLayerVisible && anim === "none" && !thermalEnabled && !accumulationProduct && <div className="pointer-events-auto"><StationLegend param={param} /></div>}
           {timeline && <div className="pointer-events-auto">{timeline}</div>}
+          {sandwichLegend}
           {aromeLegend && <div className="pointer-events-auto">{aromeLegend}</div>}
           {simpleError && <div role="status" className="pointer-events-auto rounded-xl border border-amber-400 bg-slate-950 p-3 text-sm text-amber-100">{simpleError}</div>}
         </div>
       </SimpleExperience>}
 
       {/* zoom controls */}
-      <div className={cn("fixed z-20 flex flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900/90 shadow-xl backdrop-blur-xl",
-        isDesktop ? "right-[372px] top-[124px]" : "right-2 top-[calc(env(safe-area-inset-top)+7.25rem)]")}>
+      <div className="map-tools fixed z-20 flex overflow-hidden rounded-xl border border-slate-800 bg-slate-900/95 shadow-xl backdrop-blur-xl">
         <button data-testid="map-zoom-in" aria-label="Zoom avanti" onClick={() => mapControls.zoomIn()} className="p-2 text-slate-300 transition-colors hover:bg-slate-800 hover:text-sky-300"><Plus className="size-4" /></button>
         <button data-testid="map-zoom-out" aria-label="Zoom indietro" onClick={() => mapControls.zoomOut()} className="border-t border-slate-800 p-2 text-slate-300 transition-colors hover:bg-slate-800 hover:text-sky-300"><Minus className="size-4" /></button>
         <button data-testid="map-reset-view" aria-label="Centra sulla Sardegna" onClick={() => mapControls.reset()} className="border-t border-slate-800 p-2 text-slate-300 transition-colors hover:bg-slate-800 hover:text-sky-300"><LocateFixed className="size-4" /></button>

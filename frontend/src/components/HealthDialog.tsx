@@ -29,7 +29,7 @@ export default function HealthDialog(p: Props) {
   const dot = { ok: "bg-emerald-400", degraded: "bg-amber-400", unavailable: "bg-red-500" }[worst];
   return (
     <Dialog>
-      <DialogTrigger data-testid="data-health-status-btn"
+      <DialogTrigger data-testid="data-health-status-btn" aria-label="Stato fonti"
         className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950/50 px-2.5 text-xs text-slate-200 transition-colors hover:bg-slate-800 hover:text-sky-300">
         <span className={cn("size-2 rounded-full live-dot", dot)} />
         <Activity className="size-3.5" />

@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { ArrowUpRight, Bookmark, CloudRain, CloudSun, LocateFixed, Map as MapIcon, Search, Star, Thermometer, Wind, X } from "lucide-react";
+import { Settings2, ArrowUpRight, Bookmark, CloudRain, CloudSun, LocateFixed, Map as MapIcon, Search, Star, Thermometer, Wind, X } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import type { SearchPlace } from "@/lib/localitySearch";
@@ -9,6 +9,7 @@ import { rainWindowPeriod, cedocMeasurementFor, fmtTime, fmtValue, freshnessFor,
 type Panel = "map" | "localities" | "favorites" | "products" | "accessibility" | null;
 
 interface ChromeProps {
+  parameterPicker: ReactNode;
   results: SearchPlace[];
   favorites: SearchPlace[];
   favoriteSummaries: Record<string, { current: string; min: string; max: string; time: string; source: string } | null>;
@@ -51,7 +52,7 @@ const NAV: Array<{ key: Exclude<Panel, null>; label: string; icon: typeof MapIco
   { key: "products", label: "Prodotti", icon: CloudSun },
 ];
 
-export function SimpleExperience({ results, favorites, favoriteSummaries, primaryFavoriteId, onSetPrimary, onSearch, onPick, onNearMe, onToggleFavorite, onAdvanced, basemap, basemapOptions, onBasemapChange, renderProductControls, renderStationParameters, onPreferences, preferences, onResetMap, children }: ChromeProps) {
+export function SimpleExperience({ parameterPicker, results, favorites, favoriteSummaries, primaryFavoriteId, onSetPrimary, onSearch, onPick, onNearMe, onToggleFavorite, onAdvanced, basemap, basemapOptions, onBasemapChange, renderProductControls, renderStationParameters, onPreferences, preferences, onResetMap, children }: ChromeProps) {
   const [panel, setPanel] = useState<Panel>(null);
   const [query, setQuery] = useState("");
   const [productCategory, setProductCategory] = useState<"stations" | "maps" | "radar" | "satellite" | "models" | null>(null);
@@ -60,22 +61,30 @@ export function SimpleExperience({ results, favorites, favoriteSummaries, primar
   const choose = (place: SearchPlace) => { onPick(place); setPanel(null); setQuery(""); onSearch(""); };
 
   return <div data-testid="simple-mode" className={cn("simple-mode pointer-events-none fixed inset-0 z-10", preferences.contrast && "simple-high-contrast", preferences.reduceMotion && "simple-reduced-motion", `simple-text-${preferences.text}`, preferences.markers && "simple-large-markers")}>
-    <header className="simple-header pointer-events-auto fixed inset-x-2 top-[calc(env(safe-area-inset-top)+.5rem)] z-30 mx-auto flex max-w-3xl flex-col gap-2 rounded-2xl border border-slate-700 bg-slate-950/95 p-3 text-white shadow-2xl md:inset-x-5 md:top-4">
-      <div className="flex items-center gap-2">
-        <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-sky-600 font-bold">SM</div>
-        <div className="min-w-0 flex-1 leading-tight"><div className="font-semibold">Sardegna MeteoLive</div><div className="text-xs text-slate-300">Meteo vicino a te</div></div>
-        <button type="button" data-testid="simple-accessibility-open" aria-label="Impostazioni di accessibilità" onClick={() => setPanel("accessibility")} className="min-h-11 shrink-0 rounded-xl border border-slate-600 bg-slate-900 px-3 text-sm font-semibold hover:bg-slate-800">Accessibilità</button>
-        <button type="button" data-testid="simple-advanced-toggle" onClick={onAdvanced} className="min-h-11 shrink-0 rounded-xl bg-sky-700 px-3 text-sm font-semibold hover:bg-sky-600">Modalità avanzata</button>
+    <header className="meteo-header simple-header pointer-events-auto">
+      <div className="simple-brand">
+        <div className="brand-mark">SM</div>
+        <span className="brand-copy font-heading font-semibold">Sardegna MeteoLive</span>
       </div>
-      <div className="flex gap-2">
-        <button type="button" aria-label="Cerca il tuo paese o una località" onClick={() => setPanel("localities")} className="flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-xl border border-slate-600 bg-slate-900 px-3 text-left text-sm text-slate-100"><Search className="size-5 shrink-0 text-slate-300" /><span className="truncate">Cerca il tuo paese o una località</span></button>
-        <button type="button" data-testid="simple-near-me" onClick={onNearMe} className="flex min-h-12 shrink-0 items-center gap-2 rounded-xl border border-slate-600 bg-slate-900 px-3 text-sm font-medium hover:bg-slate-800"><LocateFixed className="size-5" /><span className="hidden xs:inline">Vicino a me</span></button>
+      <div className="simple-actions">
+        <button type="button" data-testid="simple-accessibility-open" aria-label="Impostazioni di accessibilità" onClick={() => setPanel("accessibility")}>
+          <Settings2 className="size-5" /><span className="wide-action">Accessibilità</span>
+        </button>
+        <button type="button" data-testid="simple-advanced-toggle" aria-label="Modalità avanzata" onClick={onAdvanced}>
+          <span><span className="wide-action">Modalità </span>Avanzata</span>
+        </button>
+      </div>
+      <div className="simple-search">
+        <button type="button" aria-label="Cerca il tuo paese o una località" onClick={() => setPanel("localities")}>
+          <Search className="size-5 shrink-0" /><span>Cerca<span className="wide-action"> località</span></span>
+        </button>
+        <button type="button" aria-label="Vicino a me" data-testid="simple-near-me" onClick={onNearMe}>
+          <LocateFixed className="size-5" /><span className="wide-action">Vicino a me</span>
+        </button>
+        {parameterPicker}
       </div>
     </header>
-
-    <div className="pointer-events-none fixed right-2 top-[calc(env(safe-area-inset-top)+9.3rem)] z-20 md:right-5 md:top-40">
-      <button type="button" data-testid="simple-map-reset" aria-label="Mostra tutta la Sardegna" onClick={onResetMap} className="pointer-events-auto grid size-12 place-items-center rounded-xl border border-slate-600 bg-slate-950/95 text-white shadow-xl"><MapIcon className="size-5" /><span className="sr-only">Mostra tutta la Sardegna</span></button>
-    </div>
+    <button type="button" data-testid="simple-map-reset" aria-label="Mostra tutta la Sardegna" onClick={onResetMap} className="simple-reset pointer-events-auto grid size-11 place-items-center rounded-xl border border-slate-600 bg-slate-950/95 text-white shadow-xl"><MapIcon className="size-5" /></button>
 
     {children}
 
@@ -83,10 +92,10 @@ export function SimpleExperience({ results, favorites, favoriteSummaries, primar
       {NAV.map(({ key, label, icon: Icon }) => <button key={key} type="button" data-testid={`simple-nav-${key}`} aria-pressed={panel === key} onClick={() => togglePanel(key)} className={cn("flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl text-slate-300 hover:bg-slate-800", panel === key && "text-sky-200")}><Icon className="size-5" /><span className="text-xs font-medium">{label}</span></button>)}
     </nav>
 
-    <Sheet open={panel !== null} onOpenChange={(open) => { if (!open) { setPanel(null); onSearch(""); } }}>
+    <Sheet open={panel !== null} onOpenChange={(open) => { if (!open) { setPanel(null); setProductCategory(null); onSearch(""); } }}>
       <SheetContent side="bottom" data-testid="simple-bottom-sheet" data-panel={panel ?? ""} showCloseButton={false} className="simple-sheet max-h-[84dvh] gap-0 overflow-hidden rounded-t-2xl border-slate-700 bg-slate-950 p-0 pb-[env(safe-area-inset-bottom)] text-white">
         <div className="mx-auto mt-2 h-1 w-12 rounded-full bg-slate-500" />
-        <SheetHeader className="flex-row items-center justify-between border-b border-slate-800 px-4 py-3"><SheetTitle className="text-lg text-white">{title}</SheetTitle><button type="button" aria-label="Chiudi pannello" onClick={() => {setPanel(null);onSearch("");}} className="grid size-11 place-items-center rounded-xl border border-slate-700"><X className="size-5" /></button></SheetHeader>
+        <SheetHeader className="flex-row items-center justify-between border-b border-slate-800 px-4 py-3"><SheetTitle className="text-lg text-white">{title}</SheetTitle><button type="button" aria-label="Chiudi pannello" onClick={() => {setPanel(null);setProductCategory(null);onSearch("");}} className="grid size-11 place-items-center rounded-xl border border-slate-700"><X className="size-5" /></button></SheetHeader>
         <div className="thin-scroll min-h-0 flex-1 overflow-y-auto p-4">
           {panel === "map" && <section aria-label="Basi cartografiche">
             <p className="mb-3 text-sm text-slate-300">Seleziona la mappa di fondo.</p>
@@ -100,7 +109,7 @@ export function SimpleExperience({ results, favorites, favoriteSummaries, primar
           {panel === "favorites" && <section aria-label="Località preferite">{favorites.length ? <ul className="divide-y divide-slate-800">{favorites.map((place) => { const summary = favoriteSummaries[place.id]; return <li key={place.id} className="flex items-center gap-2"><button type="button" data-testid={`simple-favorite-${place.id}`} onClick={() => choose(place)} className="min-h-16 min-w-0 flex-1 rounded-lg px-2 py-2 text-left hover:bg-slate-800"><span className="block truncate text-base font-semibold">{place.name}</span><span className="block text-sm text-slate-300">{place.subtitle}</span><span className="mt-1 block font-num text-sm font-semibold text-slate-100">{summary ? `${summary.current} · min ${summary.min} · max ${summary.max}` : "Osservazione non disponibile"}</span><span className="block text-xs text-slate-300">{summary?.source ?? "Nessuna centralina vicina disponibile"}</span><span className="block text-xs text-slate-400">{summary?.time ?? "Nessun dato aggiornato"}</span></button><div className="flex shrink-0 flex-col gap-1"><button type="button" aria-label={primaryFavoriteId === place.id ? `${place.name} è la località principale` : `Imposta ${place.name} come località principale`} aria-pressed={primaryFavoriteId === place.id} onClick={() => onSetPrimary(place)} className="grid size-11 place-items-center rounded-xl text-amber-300"><Star className={cn("size-5", primaryFavoriteId === place.id && "fill-current")} /></button><button type="button" aria-label={`Rimuovi ${place.name} dai preferiti`} onClick={() => onToggleFavorite(place)} className="grid size-11 place-items-center rounded-xl text-slate-300"><X className="size-5" /></button></div></li>;})}</ul> : <div className="rounded-xl border border-slate-700 bg-slate-900 p-4 text-sm text-slate-200">Non hai ancora salvato una località. Cerca il tuo comune e premi “Salva nei preferiti”.</div>}</section>}
           {panel === "products" && !productCategory && <section aria-label="Categorie dei prodotti meteorologici" className="grid grid-cols-2 gap-3">
             {[
-              ["stations", "Temperature", Thermometer, "Osservazioni delle centraline"],
+              ["stations", "Stazioni", Thermometer, "Osservazioni delle centraline"],
               ["maps", "Mappe interpolate", MapIcon, "Stime termiche sulla Sardegna"],
               ["radar", "Pioggia e radar", CloudRain, "Pioggia osservata"],
               ["satellite", "Satellite", CloudSun, "Immagini e temporali"],

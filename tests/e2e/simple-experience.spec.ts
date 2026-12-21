@@ -143,6 +143,11 @@ test.describe("modalità semplice pubblicata", () => {
     await expect(aromeToggle).toHaveAttribute("aria-pressed", "false");
     await aromeToggle.click();
     await expect(page.getByTestId("timeline-player")).toBeVisible({ timeout: 60_000 });
+    // Activating a layer closes the sheet. Reopen it to check the saved selection.
+    await expect(page.getByTestId("simple-bottom-sheet")).toBeHidden();
+    await page.getByTestId("simple-nav-products").click();
+    await page.getByTestId("simple-product-models").click();
+    await expect(aromeToggle).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("arome-param-option-precip_1h")).toHaveAttribute("aria-selected", "true");
   });
 

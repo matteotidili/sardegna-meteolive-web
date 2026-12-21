@@ -90,7 +90,7 @@ function Toggle({ on, onClick, icon, title, sub, testid, disabled }: { on: boole
       <span className={cn("grid size-7 place-items-center rounded-md", on ? "bg-sky-600 text-white" : "bg-slate-800 text-slate-400")}>{icon}</span>
       <span className="min-w-0 flex-1">
         <span className="block text-[13px] font-medium">{title}</span>
-        <span className="block truncate text-[10px] text-slate-400">{sub}</span>
+        <span className="block whitespace-normal break-words text-[10px] text-slate-400">{sub}</span>
       </span>
       <span className={cn("font-num text-[10px]", on ? "text-sky-300" : "text-slate-500")}>{on ? "ON" : "OFF"}</span>
     </button>
@@ -137,6 +137,17 @@ export default function LayerPanel(p: Props) {
   const otherAromeOptions = aromeOptions.filter((option) => !classifiedAromeKeys.has(option.key));
   if (otherAromeOptions.length) groupedAromeOptions.push({ key: "other", label: "Altri parametri", options: otherAromeOptions });
   const selectedAromeGroup = groupedAromeOptions.find((group) => group.options.some((option) => option.key === p.aromeParam))?.key;
+  const options = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const list = options.current;
+    const active = list?.querySelector('[aria-selected="true"]');
+    if (!list || !active) return;
+    // Scroll only the parameter list, without moving the entire layer panel.
+    const delta = active.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    if (delta < 0 || delta + active.clientHeight > list.clientHeight) {
+      list.scrollTop += delta - (list.clientHeight - active.clientHeight) / 2;
+    }
+  }, [p.anim, p.aromeParam, selectedAromeGroup, p.category]);
   const toggleAnim = (a: AnimLayer) => p.setAnim(p.anim === a ? "none" : a);
 
   // Opacity: local state while dragging, committed on release (no re-render storm on mobile)
@@ -196,7 +207,7 @@ export default function LayerPanel(p: Props) {
       <div className="grid grid-cols-1 gap-1.5">
         {SAT_OPTIONS.map((s) => (
           <div key={s.key}>
-          <Toggle testid={`layer-toggle-sat-${s.key}`} on={p.anim === `sat-${s.key}`} onClick={() => { if (p.category === "satellite" && p.selectSatellite) p.selectSatellite(s.key); else p.toggleSatellite(s.key); p.onProductSelected?.(); }}
+          <Toggle testid={`layer-toggle-sat-${s.key}`} on={p.anim.startsWith("sat-") && p.satellites.includes(s.key)} onClick={() => { if (p.category === "satellite" && p.selectSatellite) p.selectSatellite(s.key); else p.toggleSatellite(s.key); p.onProductSelected?.(); }}
             icon={<Satellite className="size-4" />} title={s.title} sub={s.sub} />
           {p.anim.startsWith("sat-") && p.satellites.includes(s.key) && <label className="flex items-center gap-2 px-2 py-1 text-[10px] text-slate-300">Opacità {Math.round((p.satelliteOpacity[s.key] ?? 1)*100)}%<input aria-label={`Opacità ${s.title}`} type="range" min="0" max="1" step="0.05" value={p.satelliteOpacity[s.key] ?? 1} onChange={(e) => p.setSatelliteOpacity(s.key, Number(e.target.value))} /></label>}
           </div>
@@ -214,12 +225,12 @@ export default function LayerPanel(p: Props) {
           <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-2">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-300"><span className="size-1.5 rounded-full bg-sky-400" />AROME HD <span className="text-slate-600">·</span> 0,01°</div>
-              <div className="mt-1 truncate text-[11px] text-slate-400">{p.arome ? `Inizializzazione ${p.arome.run_time.slice(11, 16)} UTC · ${new Date(p.arome.run_time).toLocaleDateString("it-IT", { timeZone: "UTC", day: "2-digit", month: "short" })}` : "Catalogo in caricamento"}</div>
+              <div className="mt-1 whitespace-normal break-words text-[11px] text-slate-400">{p.arome ? `Inizializzazione ${p.arome.run_time.slice(11, 16)} UTC · ${new Date(p.arome.run_time).toLocaleDateString("it-IT", { timeZone: "UTC", day: "2-digit", month: "short" })}` : "Catalogo in caricamento"}</div>
             </div>
           </div>
           <div className="space-y-1">
             <div className="text-[9px] font-semibold uppercase tracking-[0.14em] text-slate-500">Parametro · {aromeOptions.length} prodotti</div>
-            <div data-testid="arome-parameter-list" aria-label="Parametri AROME HD" className="thin-scroll max-h-[42dvh] space-y-1 overflow-y-auto overscroll-contain pr-1">
+            <div ref={options} data-testid="arome-parameter-list" aria-label="Parametri AROME HD" className="thin-scroll max-h-[42dvh] space-y-1 overflow-y-auto overscroll-contain pr-1">
               {groupedAromeOptions.map((group) => <details key={group.key} data-testid={`arome-parameter-group-${group.key}`} open={group.key === selectedAromeGroup} className="rounded-lg border border-slate-800 bg-slate-950/35">
                 <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-2.5 text-xs font-medium text-slate-200 [&::-webkit-details-marker]:hidden">
                   <span>{group.label}</span><span className="shrink-0 text-[10px] text-slate-500">{group.options.length}</span>
@@ -227,8 +238,8 @@ export default function LayerPanel(p: Props) {
                 <div role="listbox" aria-label={group.label} className="space-y-1 px-1.5 pb-1.5">
                   {group.options.map((x) => <button key={x.key} type="button" role="option" aria-selected={p.aromeParam === x.key}
                     data-testid={`arome-param-option-${x.key}`} onClick={() => { p.setAromeParam(x.key); p.onProductSelected?.(); }}
-                    className={cn("flex min-h-10 w-full items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors", p.aromeParam === x.key ? "border-sky-500 bg-sky-500/15 text-sky-100" : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-600 hover:bg-slate-800/70")}>
-                    <span className="min-w-0 truncate">{x.label}</span><span className="shrink-0 text-[10px] text-slate-400">{x.unit}</span>
+                    className={cn("flex min-h-11 w-full items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors", p.aromeParam === x.key ? "border-sky-500 bg-sky-500/15 text-sky-100" : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-600 hover:bg-slate-800/70")}>
+                    <span className="min-w-0 whitespace-normal break-words">{x.label}</span><span className="shrink-0 text-[10px] text-slate-400">{x.unit}</span>
                   </button>)}
                 </div>
               </details>)}
