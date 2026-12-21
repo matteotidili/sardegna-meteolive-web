@@ -237,7 +237,8 @@ export default function MapView(props: Props) {
     });
     mapRef.current = m;
     const resize = new ResizeObserver(() => {
-      if (mapRef.current === m) m.invalidateSize({ pan: false });
+      // Preserve the geographic centre across orientation and breakpoint changes.
+      if (mapRef.current === m) m.invalidateSize({ pan: true, animate: false });
     });
     resize.observe(m.getContainer());
     mapControls.zoomIn = () => m.zoomIn();

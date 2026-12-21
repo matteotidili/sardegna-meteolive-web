@@ -63,7 +63,7 @@
 }
 .simple-header button { display: flex; align-items: center; gap: 5px; }
 .simple-header button:hover, .station-strip button:hover, .station-choices button:hover { border-color: #38bdf8; }
-.meteo-header .parameter-trigger, .station-strip [aria-pressed=true], .station-choices [aria-pressed=true] {
+.meteo-header .parameter-trigger[data-active=true], .station-strip [aria-pressed=true], .station-choices [aria-pressed=true] {
   background: #075985;
   border-color: #38bdf8;
   color: white;
@@ -152,6 +152,7 @@
   .simple-header button { padding: 5px; }
   .simple-actions { order: 0; }
   .simple-search { grid-column: 1 / -1; }
+  .simple-search .parameter-trigger { min-width: 0; }
 }
 
 /* Side panels have their own scroll areas, including on short notebooks. */

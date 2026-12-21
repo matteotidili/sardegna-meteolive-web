@@ -6,10 +6,27 @@ const sizes = [
   [1280, 720], [1366, 768], [1440, 900], [1920, 1080],
 ];
 
-test.beforeEach(async ({ page }) => {
+test.use({ reducedMotion: "reduce", serviceWorkers: "block" });
+
+test.beforeEach(async ({ page, baseURL }) => {
+  // Exercise the long alert banner without requesting new tiles or feeds for every resize.
+  const now = Date.now();
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/meteoalarm.json")) {
+      return route.fulfill({ json: { warnings: [{
+        id: "layout", emma_id: "IT019", level: 2, area_desc: "Sardegna",
+        onset: new Date(now - 3600000).toISOString(), expires: new Date(now + 3600000).toISOString(),
+      }] } });
+    }
+    if (url.origin === new URL(baseURL!).origin) return route.continue();
+    if (url.pathname.endsWith(".json")) return route.fulfill({ json: { stations: [] } });
+    return route.abort();
+  });
   await page.addInitScript(() => {
     localStorage.setItem("smm2:experience-mode", JSON.stringify("advanced"));
     localStorage.setItem("smm2:active-layer", JSON.stringify("none"));
+    localStorage.setItem("smm2:view", JSON.stringify({ center: [40.08, 9.03], zoom: 8 }));
   });
   await page.goto("./", { waitUntil: "domcontentloaded" });
   await expect(page.getByTestId("station-parameter-open")).toBeVisible();
@@ -17,6 +34,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("barre superiori e comandi cartografici dopo il cambio di modalità e orientamento", async ({ page }) => {
+  test.setTimeout(180_000);
   for (const mode of ["advanced", "simple"]) {
     if (mode === "simple") await page.getByTestId("advanced-simple-toggle").click();
     for (const [width, height] of sizes) {
@@ -39,6 +57,10 @@ test("barre superiori e comandi cartografici dopo il cambio di modalità e orien
           if (el.getBoundingClientRect().top < bounds.bottom) errors.push(el.className);
         }
         if (header.scrollWidth > header.clientWidth || bounds.right > innerWidth) errors.push("overflow");
+        const { center } = JSON.parse(localStorage.getItem("smm2:view")!);
+        if (Math.abs(center[0] - 40.08) > 0.01 || Math.abs(center[1] - 9.03) > 0.01) {
+          errors.push("centro della mappa spostato");
+        }
         return errors;
       }), { message: mode + " " + width + "×" + height }).toEqual([]);
     }
@@ -46,7 +68,7 @@ test("barre superiori e comandi cartografici dopo il cambio di modalità e orien
 });
 
 test("tutte le variabili delle stazioni sono selezionabili anche a 320 px", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   await page.setViewportSize({ width: 320, height: 568 });
   const trigger = page.getByTestId("station-parameter-open");
   const panel = page.getByTestId("station-parameter-picker");

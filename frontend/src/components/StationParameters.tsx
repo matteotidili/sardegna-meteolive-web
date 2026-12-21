@@ -36,13 +36,14 @@ export function StationParameters({ active, onPick, prefix }: Props & { prefix: 
   </div>;
 }
 
-export function ParameterPicker({ active, onPick }: Props) {
+export function ParameterPicker({ active, onPick, showSelection }: Props & { showSelection: boolean }) {
   const [open, setOpen] = useState(false);
   return <Sheet open={open} onOpenChange={setOpen}>
     <SheetTrigger className="parameter-trigger" data-testid="station-parameter-open"
-      aria-label={`Parametri delle stazioni, selezionato ${active.label}`}
+      data-active={showSelection}
+      aria-label={showSelection ? `Parametri delle stazioni, selezionato ${active.label}` : "Scegli parametro delle stazioni"}
     >
-      <span>{active.label}</span><ChevronDown className="size-4 shrink-0" />
+      <span>{showSelection ? active.label : "Stazioni"}</span><ChevronDown className="size-4 shrink-0" />
     </SheetTrigger>
     <SheetContent side="bottom" showCloseButton={false} data-testid="station-parameter-picker"
       className="parameter-sheet gap-0 rounded-t-2xl border-slate-700 bg-slate-950 text-white">

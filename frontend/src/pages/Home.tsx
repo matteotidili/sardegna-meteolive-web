@@ -970,7 +970,8 @@ export default function Home() {
     setShowRonBuoys(!!item.marine && !isIspra);
     setParamKey(item.key);
   };
-  const parameterPicker = <ParameterPicker active={param} onPick={pickParameter} />;
+  const simpleOverlay = experienceMode === "simple" && (anim !== "none" || thermalEnabled || !!accumulationProduct);
+  const parameterPicker = <ParameterPicker active={param} onPick={pickParameter} showSelection={!simpleOverlay} />;
   const simpleStationParameters = (onSelected: () => void) => (
     <div className="space-y-3" data-testid="simple-station-parameters">
       <StationParameters prefix="simple-param-" active={param} onPick={item => { pickParameter(item); onSelected(); }} />
