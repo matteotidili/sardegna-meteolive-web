@@ -17,7 +17,7 @@ import HealthDialog from "@/components/HealthDialog";
 import { AromeLegend, DpcAccumulationLegend, LightningLegend, LiveWindLegend, OperaLegend, RadarLegend, StationLegend, ThermalMapLegend } from "@/components/Legends";
 import { useAlerts, useAromeComplete, useAromePoint, useDpcAccumulation, useRadar, useRain48, useStations, useWindField, useWindMeta, useThermalAnalysis, useThermalContours } from "@/hooks/useMeteo";
 import { useIsDesktop, usePersistentState } from "@/hooks/usePersistentState";
-import { AROME_PRECIP_KEY, NETWORK_META, isCalendarRain, networkGroup, PARAMS, PARAM_BY_KEY, fmtDayTime, fmtTime, stationParameterLabel, type ParamKey } from "@/lib/meteo";
+import { AROME_PRECIP_KEY, NETWORK_META, isMultiDayRain, networkGroup, PARAMS, PARAM_BY_KEY, fmtDayTime, fmtTime, stationParameterLabel, type ParamKey } from "@/lib/meteo";
 import { mercatorImage } from "@/lib/mercator";
 import { useLightning } from "@/lib/lightning";
 import { useLiveWind } from "@/lib/liveWind";
@@ -700,7 +700,7 @@ export default function Home() {
   }, []);
 
   const pick = (s: Station) => {
-    if (isCalendarRain(param)) setSimplePlace(null);
+    if (isMultiDayRain(param)) setSimplePlace(null);
     setSelectedId(s.id);
     setFlyTo({ lat: s.lat, lon: s.lon, seq: Date.now() });
     if (!isDesktop) setSheet("none");
@@ -922,7 +922,7 @@ export default function Home() {
   const mapProps = {
     satelliteBounds: satProduct ? satDomainBounds ?? shownSat?.overlay.bounds ?? MEDITERRANEAN_BOUNDS : null,
     basemap, stations: visible, param, selectedId, onSelect: (id: string | null) => {
-      if (id && isCalendarRain(param)) setSimplePlace(null);
+      if (id && isMultiDayRain(param)) setSimplePlace(null);
       setSelectedId(id);
     }, radar: mapRadarLayer,
     radarPoint: radarLayer ? radarPoint : null,
@@ -949,7 +949,7 @@ export default function Home() {
   const legends = (
     <>
       {thermalLayer && thermalEnabled && thermalDisplay !== "stations" && <div className="mb-1"><ThermalMapLegend title={thermalVariable==="temp"?"Temperatura interpolata":thermalVariable==="tmin"?"Minima giornaliera interpolata":"Massima giornaliera interpolata"} /></div>}
-      {anim === "arome" ? aromeLegend : stationsLayerVisible && <StationLegend param={param} showHistoricDay={(param.key === "rain_today" || isCalendarRain(param)) && visible.some((station) => stationParameterLabel(station, param) !== param.label)} />}
+      {anim === "arome" ? aromeLegend : stationsLayerVisible && <StationLegend param={param} showHistoricDay={(param.key === "rain_today" || isMultiDayRain(param)) && visible.some((station) => stationParameterLabel(station, param) !== param.label)} />}
       {hydrometersOn && <HydroLegend count={hydrometersQ.data?.length ?? 0} />}
       {accumulationLayer && <DpcAccumulationLegend product={accumulationLayer.product} time={accumulationLayer.time} />}
       {liveWindOn && !mode3d && <LiveWindLegend time={liveWindQ.isError ? "non disponibile" : liveWindTime} />}
@@ -1223,7 +1223,7 @@ export default function Home() {
             onClose={() => { setSimplePlace(null); setSelectedId(null); }} nearby={simpleCardNearby} onPickStation={(station) => chooseSimplePlace({
               id: `station:${station.id}`, name: station.name, lat: station.lat, lon: station.lon, kind: "centralina", subtitle: `Centralina · ${station.network}`, stationId: station.id,
             })} />}
-          {isCalendarRain(param) && stationsLayerVisible && anim === "none" && !thermalEnabled && !accumulationProduct && <div className="pointer-events-auto"><StationLegend param={param} /></div>}
+          {isMultiDayRain(param) && stationsLayerVisible && anim === "none" && !thermalEnabled && !accumulationProduct && <div className="pointer-events-auto"><StationLegend param={param} /></div>}
           {timeline && <div className="pointer-events-auto">{timeline}</div>}
           {aromeLegend && <div className="pointer-events-auto">{aromeLegend}</div>}
           {simpleError && <div role="status" className="pointer-events-auto rounded-xl border border-amber-400 bg-slate-950 p-3 text-sm text-amber-100">{simpleError}</div>}

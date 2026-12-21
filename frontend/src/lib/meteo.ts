@@ -82,7 +82,7 @@ export const MULTIDAY_RAIN_GRADIENT = [
   { value: 200, color: "#B91C1C" }, { value: 300, color: "#881337" },
   { value: 400, color: "#4A044E" },
 ] as const;
-export function isCalendarRain(p: Pick<ParamDef, "key">): boolean {
+export function isMultiDayRain(p: Pick<ParamDef, "key">): boolean {
   return p.key === "rain_3d" || p.key === "rain_4d";
 }
 export function rainGradientFor(p: Pick<ParamDef, "key">): readonly { value: number; color: string }[] {
@@ -142,8 +142,8 @@ export const PARAMS: ParamDef[] = [
   { key: "rain_rate", label: "Intensità pioggia", short: "mm/h", unit: "mm/h", decimals: 1, ramp: RATE, dayBound: false, rain: true },
   { key: "rain_today", label: "Pioggia oggi", short: "Oggi", unit: "mm", decimals: 1, ramp: RAIN, dayBound: true, rain: true },
   { key: "rain_48h", label: "Pioggia 48 h", short: "48h", unit: "mm", decimals: 1, ramp: RAIN, dayBound: false, rain: true },
-  { key: "rain_3d", label: "Pioggia 3 giorni", short: "3 gg", unit: "mm", decimals: 1, ramp: RAIN, dayBound: false, rain: true, cedocOnly: true },
-  { key: "rain_4d", label: "Pioggia 4 giorni", short: "4 gg", unit: "mm", decimals: 1, ramp: RAIN, dayBound: false, rain: true, cedocOnly: true },
+  { key: "rain_3d", label: "Pioggia 72 h", short: "72h", unit: "mm", decimals: 1, ramp: RAIN, dayBound: false, rain: true, cedocOnly: true },
+  { key: "rain_4d", label: "Pioggia 96 h", short: "96h", unit: "mm", decimals: 1, ramp: RAIN, dayBound: false, rain: true, cedocOnly: true },
   { key: "pressure_hpa", label: "Pressione", short: "hPa", unit: "hPa", decimals: 1, ramp: PRESS, dayBound: false, rain: false },
   { key: "water_temp_c", label: "Temperatura acqua", short: "T acqua", unit: "°C", decimals: 1, ramp: MARINE_TEMP, dayBound: false, rain: false, marine: true },
   { key: "sea_level_m", label: "Livello del mare", short: "Livello", unit: "m", decimals: 3, ramp: [{ max: -0.5, color: "#2563EB", label: "<−0,5" }, { max: 0, color: "#06B6D4", label: "−0,5–0" }, { max: 0.5, color: "#10B981", label: "0–0,5" }, { max: 1, color: "#EAB308", label: "0,5–1" }, { max: 2, color: "#F97316", label: "1–2" }, { max: Infinity, color: "#EF4444", label: ">2" }], dayBound: false, rain: false, marine: true },
@@ -238,24 +238,24 @@ export function stationParameterLabel(s: Station, p: ParamDef): string {
   if (p.key === "rain_today" && daily && daily.local_day !== ROME_LOCAL_DAY.format(new Date())) {
     return `Pioggia del ${fmtDay(daily.local_day)}`;
   }
-  const calendar = isCalendarRain(p) ? cedocMeasurementFor(s, p) : undefined;
-  if (calendar && calendar.local_day !== ROME_LOCAL_DAY.format(new Date())) {
-    return `${p.label} · al ${fmtDay(calendar.local_day)}`;
+  const window = isMultiDayRain(p) ? cedocMeasurementFor(s, p) : undefined;
+  if (window?.freshness === "historic") {
+    return `${p.label} · al ${fmtDay(window.local_day)}`;
   }
   return p.label;
 }
 
-export function calendarRainPeriod(s: Station, p: ParamDef): string | null {
-  const m = isCalendarRain(p) ? cedocMeasurementFor(s, p) : undefined;
+export function rainWindowPeriod(s: Station, p: ParamDef): string | null {
+  const m = isMultiDayRain(p) ? cedocMeasurementFor(s, p) : undefined;
   if (!m?.period_start) return null;
   const start = new Date(m.period_start), observed = new Date(m.observed_at);
   if (Number.isNaN(start.getTime()) || Number.isNaN(observed.getTime())) return null;
-  return `Dal ${fmtDay(romeObservationDay(start))} ${ROME_HM.format(start)} · riferimento CEDOC ${fmtDay(m.local_day)} ${ROME_HM.format(observed)}`;
+  return `Dal ${fmtDay(romeObservationDay(start))} ${ROME_HM.format(start)} al ${fmtDay(romeObservationDay(observed))} ${ROME_HM.format(observed)} · riferimento CEDOC`;
 }
 
 export function stationMarkerValue(s: Station, p: ParamDef, value: number | null): string {
   if (value === null) return s.last && s.cedoc ? "•" : "n.d.";
-  const historicDay = (p.key === "rain_today" || isCalendarRain(p)) && stationParameterLabel(s, p) !== p.label;
+  const historicDay = (p.key === "rain_today" || isMultiDayRain(p)) && stationParameterLabel(s, p) !== p.label;
   return fmtValue(value, p) + (historicDay ? "*" : "");
 }
 

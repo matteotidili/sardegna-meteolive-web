@@ -163,24 +163,25 @@ function mergeCedocRows(input: Json[], today: string, outage = false): Json[] {
     const choose = (key: "rain_today" | "rain_48h" | "rain_3d" | "rain_4d") => {
       const candidates = records.flatMap((row) => {
         const variable = ((row.variables ?? {}) as Json)[key] as Json | undefined;
-        const calendar = key === "rain_3d" || key === "rain_4d";
+        const hours = key === "rain_3d" ? 72 : key === "rain_4d" ? 96 : null;
         const start = parse(variable?.period_start);
-        if (calendar && (!variable || variable.unit !== "mm" || variable.window_kind !== "calendar_days"
-          || variable.calendar_days !== (key === "rain_3d" ? 3 : 4) || !start)) return [];
-        const value = num(calendar ? variable?.value : variable?.value ?? row[key]);
         const observed = parse(variable?.observed_at ?? row.observed_at ?? row.last);
-        const day = String(variable?.local_day ?? row.observed_day ?? "");
-        if (value === null || !observed || calendar && (value < 0 || value > 1800 || !day || !start || start > observed
-          || romeDay(observed) !== day || observed.getTime() > Date.now() + 6 * 60_000)) return [];
+        if (hours && (!variable || variable.unit !== "mm" || variable.window_kind !== "rolling_hours"
+          || variable.window_hours !== hours || !start || !observed
+          || Math.abs(observed.getTime() - start.getTime() - hours * 3600000) > 1000)) return [];
+        const value = num(hours ? variable?.value : variable?.value ?? row[key]);
+        const day = hours && observed ? romeDay(observed) : String(variable?.local_day ?? row.observed_day ?? "");
+        if (value === null || !observed || hours && (value < 0 || value > 1800
+          || observed.getTime() > Date.now() + 6 * 60_000)) return [];
         const age = Date.now() - observed.getTime();
         return [{
           value, observed, day: day || romeDay(observed),
           source: variable?.source_url ?? row.source_url,
           fallback: variable?.retained === true || row.__last_valid_snapshot === true,
-          freshness: (key === "rain_today" || calendar) && (day || romeDay(observed)) !== today ? "historic" as Freshness
-            : calendar ? (age > 180 * 60_000 ? "historic" : age > 90 * 60_000 || variable?.retained ? "stale" : "fresh") as Freshness
+          freshness: key === "rain_today" && (day || romeDay(observed)) !== today ? "historic" as Freshness
+            : hours ? (age > 180 * 60_000 ? "historic" : age > 90 * 60_000 || variable?.retained ? "stale" : "fresh") as Freshness
             : (variable?.status as Freshness | undefined) ??
-              (Date.now() - observed.getTime() <= 90 * 60_000 ? "fresh" : Date.now() - observed.getTime() <= 180 * 60_000 ? "stale" : "historic"),
+              (age <= 90 * 60_000 ? "fresh" : age <= 180 * 60_000 ? "stale" : "historic"),
           fetched: variable?.fetched_at ?? row.fetched_at ?? null,
           basis: variable?.observed_at_basis,
           start: iso(start),
@@ -191,12 +192,13 @@ function mergeCedocRows(input: Json[], today: string, outage = false): Json[] {
     const daily = choose("rain_today"), rolling = choose("rain_48h"), three = choose("rain_3d"), four = choose("rain_4d");
     const latest = [daily?.observed, rolling?.observed, three?.observed, four?.observed].filter((value): value is Date => !!value)
       .sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
-    const calendarMeasurement = (m: NonNullable<typeof three>, days: number): CedocMeasurement => ({
+    const windowMeasurement = (m: NonNullable<typeof three>, hours: number): CedocMeasurement => ({
       value: m.value, observed_at: iso(m.observed)!, fetched_at: m.fetched as string | null,
       local_day: m.day, source_url: m.source as string | null,
       freshness: outage && m.freshness === "fresh" ? "stale" : m.freshness,
-      retained: outage || m.fallback, window_kind: "calendar_days", calendar_days: days, period_start: m.start!,
-      ...(m.basis === "station_precipitation_report" || m.basis === "sensor_latest_observation" ? { observed_at_basis: m.basis } : {}),
+      retained: outage || m.fallback, window_kind: "rolling_hours", window_hours: hours, period_start: m.start!,
+      ...(m.basis === "station_precipitation_report" || m.basis === "sensor_latest_observation"
+        || m.basis === "sensor_continuous_series" ? { observed_at_basis: m.basis } : {}),
     });
     return {
       ...base,
@@ -218,8 +220,8 @@ function mergeCedocRows(input: Json[], today: string, outage = false): Json[] {
         ...(rolling ? { rain_48h: { value: rolling.value, observed_at: iso(rolling.observed)!, fetched_at: rolling.fetched,
           local_day: rolling.day, source_url: rolling.source as string | null, freshness: outage ? "stale" : rolling.freshness,
           retained: outage || rolling.fallback } } : {}),
-        ...(three ? { rain_3d: calendarMeasurement(three, 3) } : {}),
-        ...(four ? { rain_4d: calendarMeasurement(four, 4) } : {}),
+        ...(three ? { rain_3d: windowMeasurement(three, 72) } : {}),
+        ...(four ? { rain_4d: windowMeasurement(four, 96) } : {}),
       },
     };
   });

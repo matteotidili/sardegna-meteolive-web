@@ -4,7 +4,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { cn } from "@/lib/utils";
 import type { SearchPlace } from "@/lib/localitySearch";
 import type { Basemap } from "@/components/MapView";
-import { calendarRainPeriod, cedocMeasurementFor, fmtTime, fmtValue, freshnessFor, FRESHNESS_LABEL, isCalendarRain, valueOf, type ParamDef } from "@/lib/meteo";
+import { rainWindowPeriod, cedocMeasurementFor, fmtTime, fmtValue, freshnessFor, FRESHNESS_LABEL, isMultiDayRain, valueOf, type ParamDef } from "@/lib/meteo";
 
 type Panel = "map" | "localities" | "favorites" | "products" | "accessibility" | null;
 
@@ -148,11 +148,11 @@ export function SimpleWeatherCard({ place, station, param, distanceKm, timeLabel
       <button type="button" aria-label="Chiudi scheda località" onClick={onClose} className="grid size-11 shrink-0 place-items-center rounded-xl text-slate-300"><X className="size-5" /></button>
     </div>
     {station ? <>
-      {isCalendarRain(param) ? <div className="space-y-2 px-4 py-3" data-testid="simple-cedoc-calendar-card">
+      {isMultiDayRain(param) ? <div className="space-y-2 px-4 py-3" data-testid="simple-cedoc-rain-card">
         <div className="flex items-baseline justify-between gap-3"><span className="font-semibold">{param.label} · CEDOC</span>
           <strong className="font-num text-2xl">{valueOf(station, param) == null ? "n.d." : `${fmtValue(valueOf(station, param)!, param)} mm`}</strong></div>
-        <p className="text-xs text-slate-300">Giorni di calendario, incluso il giorno in corso al rilevamento.</p>
-        {calendarRainPeriod(station, param) && <p className="text-xs text-slate-300">{calendarRainPeriod(station, param)}</p>}
+        <p className="text-xs text-slate-300">Finestra mobile di {param.key === "rain_3d" ? "72" : "96"} ore.</p>
+        {rainWindowPeriod(station, param) && <p className="text-xs text-slate-300">{rainWindowPeriod(station, param)}</p>}
         {cedocMeasurementFor(station, param) && <p className="text-xs text-slate-400">{FRESHNESS_LABEL[freshnessFor(station, param)]} · acquisito {fmtTime(cedocMeasurementFor(station, param)?.fetched_at)}</p>}
       </div> : <>
       <div className="grid grid-cols-[1fr_auto] items-center gap-3 px-4 py-3"><div><div className="text-sm font-semibold text-slate-200">Temperatura attuale</div><div className="mt-1 text-sm text-slate-300">{status}</div>{station.elev != null && <div className="mt-1 text-xs text-slate-400">Quota centralina {Math.round(station.elev)} m</div>}</div><div data-testid="simple-current-temperature" className="font-num text-5xl font-bold leading-none tracking-tight">{station.temp == null ? "—" : station.temp.toLocaleString("it-IT", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}<span className="ml-1 text-2xl">°C</span></div></div>

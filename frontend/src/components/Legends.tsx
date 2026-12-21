@@ -1,12 +1,12 @@
 import type { AromeParameter, RGB } from "@/lib/types";
-import { PHASE_LABELS, isCalendarRain, rainGradientFor, TEMP_GRADIENT, type ParamDef } from "@/lib/meteo";
+import { PHASE_LABELS, isMultiDayRain, rainGradientFor, TEMP_GRADIENT, type ParamDef } from "@/lib/meteo";
 import { DPC_LEGEND } from "@/lib/dpcRadar";
 import { LIVE_WIND_STOPS } from "@/lib/liveWind";
 
 export function StationLegend({ param, showHistoricDay }: { param: ParamDef; showHistoricDay?: boolean }) {
   const rainStops = rainGradientFor(param);
   const rainMax = rainStops[rainStops.length - 1].value;
-  const rainTicks = isCalendarRain(param) ? [0, 5, 20, 100, rainMax] :
+  const rainTicks = isMultiDayRain(param) ? [0, 5, 20, 100, rainMax] :
     param.key === "rain_rate" ? [0, 2, 10, 30, 60] : [0, 1, 5, 20, 100];
   const temperature = param.key === "temp" || param.key === "tmin" || param.key === "tmax";
   const low = TEMP_GRADIENT[0].value;
@@ -43,7 +43,7 @@ export function StationLegend({ param, showHistoricDay }: { param: ParamDef; sho
           ))}
         </div>
       )}
-      {isCalendarRain(param) && <p className="mt-1 text-[10px] text-slate-300">CEDOC · giorni di calendario, incluso il giorno in corso</p>}
+      {isMultiDayRain(param) && <p className="mt-1 text-[10px] text-slate-300">CEDOC · ultime {param.key === "rain_3d" ? "72" : "96"} ore</p>}
       {showHistoricDay && <p className="mt-1 text-[9px] text-slate-300">* CEDOC · periodo precedente, data nella scheda</p>}
     </div>
   );

@@ -2,7 +2,7 @@ import { X, ExternalLink, Mountain, Clock } from "lucide-react";
 import type { Station } from "@/lib/types";
 import {
   FRESHNESS_CLASS, FRESHNESS_LABEL, NETWORK_META, PARAMS, cedocMeasurementFor, fmtDay, fmtTime, fmtValue,
-  calendarRainPeriod, freshnessFor, observationTimeFor, stationParameterLabel, valueOf, windDirLabel, type ParamDef,
+  rainWindowPeriod, freshnessFor, observationTimeFor, stationParameterLabel, valueOf, windDirLabel, type ParamDef,
 } from "@/lib/meteo";
 import { cn } from "@/lib/utils";
 import ModelCompare from "@/components/ModelCompare";
@@ -25,7 +25,7 @@ export default function StationCard({ station: s, param, onClose, className }: P
   const selectedTime = observationTimeFor(s, param);
   const selectedFreshness = freshnessFor(s, param);
   const selectedMeasurement = cedocMeasurementFor(s, param);
-  const period = calendarRainPeriod(s, param);
+  const period = rainWindowPeriod(s, param);
   const rows = PARAMS.filter((p) => p.key !== param.key && valueOf(s, p) !== null);
   const dem = useDemElevation(s);
   const marineForecast = s.marine_forecast;
@@ -64,8 +64,8 @@ export default function StationCard({ station: s, param, onClose, className }: P
       {param.key === "rain_48h" && v !== null && (
         <div className="mt-1 text-[11px] text-slate-400">Fonte 48 h: {s.rain_48h_source === "cedoc_direct" ? "dato diretto CEDOC" : (s.rain_48h_source ?? "n.d.")}</div>
       )}
-      {period && <div className="mt-1 text-[11px] text-slate-400" data-testid="cedoc-calendar-period">
-        <p>{period}</p><p>Giorni di calendario · acquisito {fmtTime(selectedMeasurement?.fetched_at)}</p>
+      {period && <div className="mt-1 text-[11px] text-slate-400" data-testid="cedoc-rain-period">
+        <p>{period}</p><p>Finestra mobile · acquisito {fmtTime(selectedMeasurement?.fetched_at)}</p>
       </div>}
 
       {(!cedoc || selectedTime) && (

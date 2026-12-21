@@ -10,9 +10,10 @@ export interface CedocMeasurement {
   source_url: string | null;
   freshness: Freshness;
   retained: boolean;
-  observed_at_basis?: "station_precipitation_report" | "sensor_latest_observation";
-  window_kind?: "calendar_days";
+  observed_at_basis?: "station_precipitation_report" | "sensor_latest_observation" | "sensor_continuous_series";
+  window_kind?: "calendar_days" | "rolling_hours";
   calendar_days?: number;
+  window_hours?: number;
   period_start?: string;
 }
 
