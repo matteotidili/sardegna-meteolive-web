@@ -10,7 +10,7 @@ test("published CEDOC calendar totals match the feed", async ({ page }, info) =>
   await page.goto(process.env.METEOLIVE_TEST_URL ?? "/", { waitUntil: "domcontentloaded" });
   const feed = await (await feedPromise).json();
   const allRows = feed.stations as Array<{
-    station_id: string; lat: number; lon: number;
+    station_id: string; name: string; lat: number; lon: number;
     variables: Record<string, { value: number | null; window_kind?: string; calendar_days?: number; observed_at?: string }>;
   }>;
   const rows = allRows.filter((row) => row.lat && row.lon && row.variables?.rain_3d?.window_kind === "calendar_days"
@@ -26,10 +26,10 @@ test("published CEDOC calendar totals match the feed", async ({ page }, info) =>
     if (mobile) {
       await page.getByTestId("mobile-nav-stations").click();
       await page.getByTestId("mobile-station-param-" + key).click();
-      await page.getByRole("button", { name: "Chiudi pannello" }).click();
+      await page.getByRole("button", { name: "Espanso", exact: true }).click();
+      await page.getByTestId("station-search-input").fill(row.name);
     } else await page.getByTestId("parameter-chip-" + key).click();
     await expect(page.getByTestId("station-legend")).toContainText("giorni di calendario");
-    if (mobile) await page.getByTestId("mobile-nav-stations").click();
     await page.getByTestId("station-item-cedoc-" + row.station_id).click();
     const card = page.getByTestId("station-popup-card");
     await expect(card).toBeVisible({ timeout: 20000 });
