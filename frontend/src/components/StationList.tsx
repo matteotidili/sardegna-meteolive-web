@@ -6,6 +6,7 @@ import { FRESHNESS_LABEL, NETWORK_META, networkGroup, colorFor, fmtAge, fmtDay, 
 import { cn } from "@/lib/utils";
 
 interface Props {
+  embedded?: boolean;
   stations: Station[]; // already network-filtered
   param: ParamDef;
   selectedId: string | null;
@@ -18,7 +19,7 @@ interface Props {
   cedocStatus?: NetworkStatus;
 }
 
-export default function StationList({ stations, param, selectedId, onPick, networks, onToggleNetwork, onSetAllNetworks, counts, loading, cedocStatus }: Props) {
+export default function StationList({ embedded = false, stations, param, selectedId, onPick, networks, onToggleNetwork, onSetAllNetworks, counts, loading, cedocStatus }: Props) {
   const [q, setQ] = useState("");
   const [desc, setDesc] = useState(true);
   const networkKeys = Array.from(new Set([...Object.keys(NETWORK_META), ...Object.keys(counts)].map(networkGroup)));
@@ -50,7 +51,7 @@ export default function StationList({ stations, param, selectedId, onPick, netwo
   }, [stations, param, q, desc, anyActive]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className={embedded ? "flex flex-col" : "flex min-h-0 flex-1 flex-col"}>
       <div className="flex items-center justify-between gap-2 px-3 pt-3">
         <span className="text-xs font-medium text-slate-300">Reti di stazioni</span>
         <button
@@ -116,7 +117,7 @@ export default function StationList({ stations, param, selectedId, onPick, netwo
         <span>{param.label}</span>
         <span data-testid="station-list-count" className="font-num normal-case tracking-normal">{rows.length} stazioni</span>
       </div>
-      <ul data-testid="station-list-container" className="thin-scroll min-h-0 flex-1 divide-y divide-slate-800/60 overflow-y-auto">
+      <ul data-testid="station-list-container" className={cn("thin-scroll divide-y divide-slate-800/60", !embedded && "min-h-0 flex-1 overflow-y-auto")}>
         {!anyActive && (
           <li className="p-4 text-xs text-slate-400" data-testid="station-list-empty">Tutte le reti sono disattivate.</li>
         )}

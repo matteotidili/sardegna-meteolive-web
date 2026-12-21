@@ -887,7 +887,7 @@ export default function Home() {
   );
   const stationList = (
     <Suspense fallback={<div className="p-3 text-xs text-slate-400" role="status">Caricamento delle stazioni…</div>}>
-    <StationList cedocStatus={stationsQ.data?.networks.find((n) => n.key === "cedoc")} stations={visible} param={param} selectedId={selectedId} onPick={(station) => { pick(station); if (!isDesktop) setSheet("none"); }} networks={networks}
+    <StationList embedded={!isDesktop} cedocStatus={stationsQ.data?.networks.find((n) => n.key === "cedoc")} stations={visible} param={param} selectedId={selectedId} onPick={(station) => { pick(station); if (!isDesktop) setSheet("none"); }} networks={networks}
       onToggleNetwork={(k) => setNetworks((n) => ({ ...n, [k]: n[k] === false }))}
       onSetAllNetworks={(enabled) => {
         setNetworks((current) => {
@@ -1145,7 +1145,7 @@ export default function Home() {
                     </div>
                   </SheetHeader>
                 </div>
-                <div className={cn("thin-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-[calc(env(safe-area-inset-bottom)+5rem)]", sheet === "stations" && "flex flex-col px-0 pb-0")}>
+                <div className={cn("thin-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-[calc(env(safe-area-inset-bottom)+5rem)]", sheet === "stations" && "px-0 pb-3")}>
                   {sheet === "stations" ? <>
                     <div className="space-y-3 px-4 pb-3">
                       <section aria-label="Parametro meteorologico">
