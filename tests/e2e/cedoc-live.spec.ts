@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { stationDisplayName } from "../../frontend/src/lib/stationNames";
 
 test("published CEDOC rolling totals match the feed", async ({ page }, info) => {
   const feedPromise = page.waitForResponse((response) =>
@@ -27,7 +28,7 @@ test("published CEDOC rolling totals match the feed", async ({ page }, info) => 
       await page.getByTestId("mobile-nav-stations").click();
       await page.getByTestId("mobile-station-param-" + key).click();
       await page.getByRole("button", { name: "Espanso", exact: true }).click();
-      await page.getByTestId("station-search-input").fill(row.name);
+      await page.getByTestId("station-search-input").fill(stationDisplayName({ name: row.name, station_id: row.station_id }, "cedoc"));
     } else await page.getByTestId("parameter-chip-" + key).click();
     await expect(page.getByTestId("station-legend")).toContainText(key === "rain_3d" ? "72 ore" : "96 ore");
     await page.getByTestId("station-item-cedoc-" + row.station_id).click();
