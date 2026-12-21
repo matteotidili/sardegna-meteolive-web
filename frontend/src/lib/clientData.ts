@@ -174,10 +174,15 @@ function mergeCedocRows(input: Json[], today: string, outage = false): Json[] {
         if (value === null || !observed || hours && (value < 0 || value > 1800
           || observed.getTime() > Date.now() + 6 * 60_000)) return [];
         const age = Date.now() - observed.getTime();
+        const fallback = variable?.retained === true || row.__last_valid_snapshot === true;
+        const duration = hours ?? (key === "rain_48h" ? 48 : null);
+        // Keep the archive intact. A saved interval that ended before the
+        // current window started cannot describe any part of that window.
+        if (fallback && duration && age >= duration * 3600000) return [];
         return [{
           value, observed, day: day || romeDay(observed),
           source: variable?.source_url ?? row.source_url,
-          fallback: variable?.retained === true || row.__last_valid_snapshot === true,
+          fallback,
           freshness: key === "rain_today" && (day || romeDay(observed)) !== today ? "historic" as Freshness
             : hours ? (age > 180 * 60_000 ? "historic" : age > 90 * 60_000 || variable?.retained ? "stale" : "fresh") as Freshness
             : (variable?.status as Freshness | undefined) ??
@@ -300,14 +305,7 @@ export async function getStations(): Promise<StationsResponse> {
   const allCedoc = rows.filter((station) => [station.rain_today, station.rain_48h, station.rain_3d, station.rain_4d].some((v) => v != null));
   const noMeasureCedoc = rows.filter((station) => !allCedoc.includes(station));
   stations.push(...allCedoc, ...noMeasureCedoc);
-  const measureRows = [...liveRows, ...fallbackRows] as Json[];
-  const withMeasureCount = new Set([...measureRows.filter((row) => {
-    const variables = (row.variables ?? {}) as Json;
-    const daily = ((variables.rain_today ?? {}) as Json).value ?? row.rain_today;
-    const rolling = ((variables.rain_48h ?? {}) as Json).value ?? row.rain_48h;
-    return num(daily) !== null || num(rolling) !== null ||
-      num((variables.rain_3d as Json | undefined)?.value) !== null || num((variables.rain_4d as Json | undefined)?.value) !== null;
-  }).map((row) => String(row.station_id ?? row.name)), ...liveRows.map((row) => String(row.station_id ?? row.name))]).size;
+  const withMeasureCount = allCedoc.length;
   const siteCount = new Set([
     ...sites.map((site) => String(site.station_id ?? site.name)),
     ...rows.map((station) => station.id.replace(/^cedoc:/, "")),

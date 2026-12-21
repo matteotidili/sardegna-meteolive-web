@@ -249,6 +249,32 @@ describe("CEDOC station measurements", () => {
     expect(colorFor(PARAM_BY_KEY.rain_4d, 200)).toBe("#B91C1C");
   });
 
+  it("excludes expired retained totals and empty live rows from current coverage", async () => {
+    vi.useFakeTimers({ now: at });
+    const old = "2026-11-20T00:15:00Z";
+    const variables = {
+      rain_48h: measurement(0, old, true),
+      rain_3d: { ...measurement(8, old, true), window_kind: "rolling_hours", window_hours: 72,
+        period_start: "2026-11-17T00:15:00Z" },
+      rain_4d: { ...measurement(12, old, true), window_kind: "rolling_hours", window_hours: 96,
+        period_start: "2026-11-16T00:15:00Z" },
+    };
+    const saved = { ...catalog("451800"), variables };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(
+      url.includes("/cedoc.json?") ? report([saved, catalog("505900"),
+        { ...catalog("426400"), variables: { rain_48h: measurement(0, at.toISOString()) } }]) :
+      url.includes("/cedoc_last_valid.json?") ? report([saved]) : { stations: [] }
+    )));
+    const data = await getStations();
+    expect(data.stations.find(s => s.id === "cedoc:451800")).toMatchObject({
+      rain_48h: null, rain_3d: null, rain_4d: null,
+    });
+    expect(data.stations.find(s => s.id === "cedoc:426400")?.rain_48h).toBe(0);
+    expect(data.networks.find(n => n.key === "cedoc")).toMatchObject({
+      with_measure_count: 1, without_measure_count: 2,
+    });
+  });
+
   it("merges live, historical and catalog rows by code, with separate times for each variable", async () => {
     vi.useFakeTimers({ now: at });
     let live: object | null = report([

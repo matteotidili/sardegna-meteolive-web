@@ -25,6 +25,10 @@ export default function StationList({ embedded = false, stations, param, selecte
   const networkKeys = Array.from(new Set([...Object.keys(NETWORK_META), ...Object.keys(counts)].map(networkGroup)));
   const anyActive = networkKeys.some((key) => networks[key] !== false);
 
+  const rolling = param.key === "rain_48h" || param.key === "rain_3d" || param.key === "rain_4d";
+  const gauges = rolling ? stations.filter((s) => s.network === "cedoc") : [];
+  const measured = gauges.filter((s) => valueOf(s, param) !== null && freshnessFor(s, param) !== "unavailable").length;
+
   // Searchable independently of what the map can draw at the current scale.
   const rows = useMemo(() => {
     if (!anyActive) return [];
@@ -88,7 +92,7 @@ export default function StationList({ embedded = false, stations, param, selecte
         <section data-testid="cedoc-feed-status" className="mx-3 mt-2 rounded-md border border-slate-700 px-2 py-1.5 text-[10px] text-slate-300">
           <div className="font-medium">CEDOC · {{ ok: "Operativo", degraded: "Degradato", unavailable: "Non disponibile" }[cedocStatus.status]}</div>
           <div>Ultimo aggiornamento {fmtTime(cedocStatus.generated_at)}</div>
-          <div>Stazioni · {cedocStatus.with_measure_count ?? 0} con dati · {cedocStatus.without_measure_count ?? 0} senza dati · {cedocStatus.unreachable_count == null ? "n.d." : cedocStatus.unreachable_count} non raggiungibili</div>
+          <div>{rolling ? param.label : "Stazioni"} · {rolling ? measured : cedocStatus.with_measure_count ?? 0} con dati · {rolling ? gauges.length - measured : cedocStatus.without_measure_count ?? 0} senza dati · {cedocStatus.unreachable_count == null ? "n.d." : cedocStatus.unreachable_count} non raggiungibili</div>
           {cedocStatus.sensor_coverage && <div>Sensori · {cedocStatus.sensor_coverage.with_value} con dati · {cedocStatus.sensor_coverage.without_value} senza dati · {cedocStatus.sensor_coverage.unreachable} non raggiungibili</div>}
         </section>
       )}
