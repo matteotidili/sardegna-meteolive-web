@@ -4,6 +4,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { cn } from "@/lib/utils";
 import type { SearchPlace } from "@/lib/localitySearch";
 import type { Basemap } from "@/components/MapView";
+import { calendarRainPeriod, cedocMeasurementFor, fmtTime, fmtValue, freshnessFor, FRESHNESS_LABEL, isCalendarRain, valueOf, type ParamDef } from "@/lib/meteo";
 
 type Panel = "map" | "localities" | "favorites" | "products" | "accessibility" | null;
 
@@ -120,6 +121,7 @@ interface WeatherCardProps {
   station: import("@/lib/types").Station | null;
   distanceKm: number | null;
   timeLabel: string;
+  param: ParamDef;
   favorite: boolean;
   onFavorite: () => void;
   onClose: () => void;
@@ -127,7 +129,7 @@ interface WeatherCardProps {
   onPickStation: (station: import("@/lib/types").Station) => void;
 }
 
-export function SimpleWeatherCard({ place, station, distanceKm, timeLabel, favorite, onFavorite, onClose, nearby, onPickStation }: WeatherCardProps) {
+export function SimpleWeatherCard({ place, station, param, distanceKm, timeLabel, favorite, onFavorite, onClose, nearby, onPickStation }: WeatherCardProps) {
   const [expanded, setExpanded] = useState(false);
   const age = station?.age_min;
   const stale = station?.freshness !== "fresh";
@@ -146,9 +148,17 @@ export function SimpleWeatherCard({ place, station, distanceKm, timeLabel, favor
       <button type="button" aria-label="Chiudi scheda località" onClick={onClose} className="grid size-11 shrink-0 place-items-center rounded-xl text-slate-300"><X className="size-5" /></button>
     </div>
     {station ? <>
+      {isCalendarRain(param) ? <div className="space-y-2 px-4 py-3" data-testid="simple-cedoc-calendar-card">
+        <div className="flex items-baseline justify-between gap-3"><span className="font-semibold">{param.label} · CEDOC</span>
+          <strong className="font-num text-2xl">{valueOf(station, param) == null ? "n.d." : `${fmtValue(valueOf(station, param)!, param)} mm`}</strong></div>
+        <p className="text-xs text-slate-300">Giorni di calendario, incluso il giorno in corso al rilevamento.</p>
+        {calendarRainPeriod(station, param) && <p className="text-xs text-slate-300">{calendarRainPeriod(station, param)}</p>}
+        {cedocMeasurementFor(station, param) && <p className="text-xs text-slate-400">{FRESHNESS_LABEL[freshnessFor(station, param)]} · acquisito {fmtTime(cedocMeasurementFor(station, param)?.fetched_at)}</p>}
+      </div> : <>
       <div className="grid grid-cols-[1fr_auto] items-center gap-3 px-4 py-3"><div><div className="text-sm font-semibold text-slate-200">Temperatura attuale</div><div className="mt-1 text-sm text-slate-300">{status}</div>{station.elev != null && <div className="mt-1 text-xs text-slate-400">Quota centralina {Math.round(station.elev)} m</div>}</div><div data-testid="simple-current-temperature" className="font-num text-5xl font-bold leading-none tracking-tight">{station.temp == null ? "—" : station.temp.toLocaleString("it-IT", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}<span className="ml-1 text-2xl">°C</span></div></div>
       <div className="grid grid-cols-3 divide-x divide-slate-700 border-t border-slate-800">{values.map(([label, value, unit]) => <div key={label} className="px-2 py-3 text-center"><div className="text-xs text-slate-300">{label}</div><div className="mt-1 font-num text-xl font-bold">{value == null ? "n.d." : `${value.toLocaleString("it-IT", { minimumFractionDigits: unit === "°C" ? 1 : 0, maximumFractionDigits: 1 })} ${unit}`}</div></div>)}</div>
       {station.extrema_source?.includes("network_sampled_10min") && <p className="border-t border-slate-800 px-3 py-2 text-xs text-slate-300">Estremi campionati dalle letture della rete (circa ogni 10 minuti); eventuali picchi tra due rilevazioni possono non essere intercettati.</p>}
+      </>}
       <div className="border-t border-slate-800 px-3 py-2"><button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className="min-h-11 w-full rounded-lg text-left text-sm font-semibold text-sky-200">{expanded ? "Nascondi dettagli" : "Mostra tutti i dati"}</button>{expanded && <dl className="grid grid-cols-2 gap-x-4 gap-y-2 pb-3 text-sm">{[["Umidità", station.rh, "%"], ["Vento", station.wind_kmh, "km/h"], ["Raffica", station.gust_kmh, "km/h"], ["Pressione", station.pressure_hpa, "hPa"]].map(([label, value, unit]) => <div key={String(label)} className="flex justify-between gap-2"><dt className="text-slate-300">{label}</dt><dd className="font-num font-semibold">{value == null ? "n.d." : `${Number(value).toLocaleString("it-IT", { maximumFractionDigits: 1 })} ${String(unit)}`}</dd></div>)}<p className="col-span-2 text-xs text-slate-400">Rete: {station.network}. I valori appartengono alla centralina indicata e non sono attribuiti automaticamente all’intero comune.</p></dl>}</div>
     </> : <div className="p-4"><p className="text-base font-semibold">Non sono disponibili osservazioni dirette sufficientemente vicine.</p><p className="mt-1 text-sm text-slate-300">Puoi consultare i dati delle centraline vicine, senza attribuirli a questa località.</p>{nearby.length > 0 && <ul className="mt-3 divide-y divide-slate-800">{nearby.map(({station: candidate,distance}) => <li key={candidate.id}><button type="button" onClick={() => onPickStation(candidate)} className="flex min-h-14 w-full items-center justify-between gap-3 text-left"><span className="min-w-0"><span className="block truncate font-semibold">{candidate.name}</span><span className="block text-xs text-slate-300">{distance.toLocaleString("it-IT",{maximumFractionDigits:1})} km · quota {candidate.elev == null ? "n.d." : `${Math.round(candidate.elev)} m`} · {candidate.last ? new Date(candidate.last).toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"}) : "orario n.d."}</span></span><span className="font-num text-lg font-bold">{candidate.temp == null ? "n.d." : `${candidate.temp.toLocaleString("it-IT",{minimumFractionDigits:1,maximumFractionDigits:1})}°C`}</span></button></li>)}</ul>}</div>}
   </section>;

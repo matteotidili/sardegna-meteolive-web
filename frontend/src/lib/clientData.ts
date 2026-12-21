@@ -7,7 +7,7 @@
  */
 import type {
   AlertWarning, AlertsResponse, AromeFrame, AromeNumericField, AromeParameter, AromeResponse, FireDetection, Freshness, FrpResponse,
-  ModelPoint, NetworkStatus, PointValue, RadarFrames, Rain48Response, SatelliteFrames, Station, StationsResponse,
+  CedocMeasurement, ModelPoint, NetworkStatus, PointValue, RadarFrames, Rain48Response, SatelliteFrames, Station, StationsResponse,
   WindGrid, WindMeta,
 } from "@/lib/types";
 
@@ -97,6 +97,8 @@ function normalize(raw: Json, network: string, now: Date, today: string, rainOnl
     gust_day_source: raw.gust_day === today ? (raw.gust_day_source as string) ?? null : null,
     rain_rate: typeof raw.rain_rate === "string" && raw.rain_rate.trim() === "" ? null : g("rain_rate", "rain"), rain_today: g("rain_today", "rain"),
     rain_48h: num(raw.rain_48h), rain_48h_source: (raw.rain_48h_source as string) ?? null,
+    rain_3d: network === "cedoc" ? num(raw.rain_3d) : null,
+    rain_4d: network === "cedoc" ? num(raw.rain_4d) : null,
     pressure_hpa: rainOnly ? null : num(raw.pressure_hpa),
     last: iso(last), obs_day: obsDay, is_today: obsDay === today, age_min: null, freshness: "unavailable",
     rain_only: rainOnly, observation_type: (raw.observation_type as string) ?? null,
@@ -119,7 +121,7 @@ function normalize(raw: Json, network: string, now: Date, today: string, rainOnl
     } : undefined,
     marine_forecast: (network === "mareografico" || network === "ron") ? (raw.marine_forecast as Station["marine_forecast"] ?? undefined) : undefined,
   };
-  const hasValue = [s.temp, s.rh, s.wind_kmh, s.rain_rate, s.rain_today, s.rain_48h, s.tmin, s.tmax, s.marine?.sea_level_m, s.marine?.water_temp_c, s.sea_state?.wave_height_significant_m].some((v) => v != null);
+  const hasValue = [s.temp, s.rh, s.wind_kmh, s.rain_rate, s.rain_today, s.rain_48h, s.rain_3d, s.rain_4d, s.tmin, s.tmax, s.marine?.sea_level_m, s.marine?.water_temp_c, s.sea_state?.wave_height_significant_m].some((v) => v != null);
   if (last && hasValue) {
     const age = Math.max(0, (now.getTime() - last.getTime()) / 60000);
     const [fresh, stale] = THRESHOLDS[network] ?? [60, 180];
@@ -158,40 +160,57 @@ function mergeCedocRows(input: Json[], today: string, outage = false): Json[] {
   }
   return [...groups.entries()].map(([id, records]) => {
     const base = records.find((row) => num(row.lat) !== null && num(row.lon) !== null) ?? records[0];
-    const choose = (key: "rain_today" | "rain_48h") => {
+    const choose = (key: "rain_today" | "rain_48h" | "rain_3d" | "rain_4d") => {
       const candidates = records.flatMap((row) => {
         const variable = ((row.variables ?? {}) as Json)[key] as Json | undefined;
-        const value = num(variable?.value ?? row[key]);
+        const calendar = key === "rain_3d" || key === "rain_4d";
+        const start = parse(variable?.period_start);
+        if (calendar && (!variable || variable.unit !== "mm" || variable.window_kind !== "calendar_days"
+          || variable.calendar_days !== (key === "rain_3d" ? 3 : 4) || !start)) return [];
+        const value = num(calendar ? variable?.value : variable?.value ?? row[key]);
         const observed = parse(variable?.observed_at ?? row.observed_at ?? row.last);
         const day = String(variable?.local_day ?? row.observed_day ?? "");
-        if (value === null || !observed) return [];
+        if (value === null || !observed || calendar && (value < 0 || value > 1800 || !day || !start || start > observed
+          || romeDay(observed) !== day || observed.getTime() > Date.now() + 6 * 60_000)) return [];
+        const age = Date.now() - observed.getTime();
         return [{
           value, observed, day: day || romeDay(observed),
           source: variable?.source_url ?? row.source_url,
           fallback: variable?.retained === true || row.__last_valid_snapshot === true,
-          freshness: key === "rain_today" && (day || romeDay(observed)) !== today ? "historic" as Freshness
+          freshness: (key === "rain_today" || calendar) && (day || romeDay(observed)) !== today ? "historic" as Freshness
+            : calendar ? (age > 180 * 60_000 ? "historic" : age > 90 * 60_000 || variable?.retained ? "stale" : "fresh") as Freshness
             : (variable?.status as Freshness | undefined) ??
               (Date.now() - observed.getTime() <= 90 * 60_000 ? "fresh" : Date.now() - observed.getTime() <= 180 * 60_000 ? "stale" : "historic"),
           fetched: variable?.fetched_at ?? row.fetched_at ?? null,
           basis: variable?.observed_at_basis,
+          start: iso(start),
         }];
       }).sort((a, b) => b.observed.getTime() - a.observed.getTime() || Number(a.fallback) - Number(b.fallback));
       return candidates[0] ?? null;
     };
-    const daily = choose("rain_today"), rolling = choose("rain_48h");
-    const latest = [daily?.observed, rolling?.observed].filter((value): value is Date => !!value)
+    const daily = choose("rain_today"), rolling = choose("rain_48h"), three = choose("rain_3d"), four = choose("rain_4d");
+    const latest = [daily?.observed, rolling?.observed, three?.observed, four?.observed].filter((value): value is Date => !!value)
       .sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
+    const calendarMeasurement = (m: NonNullable<typeof three>, days: number): CedocMeasurement => ({
+      value: m.value, observed_at: iso(m.observed)!, fetched_at: m.fetched as string | null,
+      local_day: m.day, source_url: m.source as string | null,
+      freshness: outage && m.freshness === "fresh" ? "stale" : m.freshness,
+      retained: outage || m.fallback, window_kind: "calendar_days", calendar_days: days, period_start: m.start!,
+      ...(m.basis === "station_precipitation_report" || m.basis === "sensor_latest_observation" ? { observed_at_basis: m.basis } : {}),
+    });
     return {
       ...base,
       station_id: base.station_id ?? id,
       rain_today: daily?.day === today ? daily.value : null,
       rain_48h: rolling?.value ?? null,
+      rain_3d: three?.value ?? null,
+      rain_4d: four?.value ?? null,
       rain_48h_source: rolling ? "cedoc_direct" : null,
       observed_day: daily?.day ?? null,
       last: iso(latest),
       observed_at: iso(latest),
       source_url: rolling?.source ?? daily?.source ?? base.source_url,
-      used_last_valid: outage || !!(daily?.fallback || rolling?.fallback),
+      used_last_valid: outage || !!(daily?.fallback || rolling?.fallback || three?.fallback || four?.fallback),
       cedoc: {
         ...(daily ? { rain_today: { value: daily.value, observed_at: iso(daily.observed)!, fetched_at: daily.fetched,
           local_day: daily.day, source_url: daily.source as string | null, freshness: outage ? "stale" : daily.freshness,
@@ -199,6 +218,8 @@ function mergeCedocRows(input: Json[], today: string, outage = false): Json[] {
         ...(rolling ? { rain_48h: { value: rolling.value, observed_at: iso(rolling.observed)!, fetched_at: rolling.fetched,
           local_day: rolling.day, source_url: rolling.source as string | null, freshness: outage ? "stale" : rolling.freshness,
           retained: outage || rolling.fallback } } : {}),
+        ...(three ? { rain_3d: calendarMeasurement(three, 3) } : {}),
+        ...(four ? { rain_4d: calendarMeasurement(four, 4) } : {}),
       },
     };
   });
@@ -274,15 +295,16 @@ export async function getStations(): Promise<StationsResponse> {
   const payload = live;
   // Pubblica solo stazioni con almeno un valore pluviometrico verificato.
   // L'anagrafica senza misure resta nei metadati di copertura, mai tra i marker.
-  const allCedoc = rows.filter((station) => station.rain_today !== null || station.rain_48h !== null);
-  const noMeasureCedoc = rows.filter((station) => station.rain_today === null && station.rain_48h === null);
+  const allCedoc = rows.filter((station) => [station.rain_today, station.rain_48h, station.rain_3d, station.rain_4d].some((v) => v != null));
+  const noMeasureCedoc = rows.filter((station) => !allCedoc.includes(station));
   stations.push(...allCedoc, ...noMeasureCedoc);
   const measureRows = [...liveRows, ...fallbackRows] as Json[];
   const withMeasureCount = new Set([...measureRows.filter((row) => {
     const variables = (row.variables ?? {}) as Json;
     const daily = ((variables.rain_today ?? {}) as Json).value ?? row.rain_today;
     const rolling = ((variables.rain_48h ?? {}) as Json).value ?? row.rain_48h;
-    return num(daily) !== null || num(rolling) !== null;
+    return num(daily) !== null || num(rolling) !== null ||
+      num((variables.rain_3d as Json | undefined)?.value) !== null || num((variables.rain_4d as Json | undefined)?.value) !== null;
   }).map((row) => String(row.station_id ?? row.name)), ...liveRows.map((row) => String(row.station_id ?? row.name))]).size;
   const siteCount = new Set([
     ...sites.map((site) => String(site.station_id ?? site.name)),

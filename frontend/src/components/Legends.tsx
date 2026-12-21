@@ -1,9 +1,13 @@
 import type { AromeParameter, RGB } from "@/lib/types";
-import { PHASE_LABELS, RAIN_GRADIENT, RATE_GRADIENT, TEMP_GRADIENT, type ParamDef } from "@/lib/meteo";
+import { PHASE_LABELS, isCalendarRain, rainGradientFor, TEMP_GRADIENT, type ParamDef } from "@/lib/meteo";
 import { DPC_LEGEND } from "@/lib/dpcRadar";
 import { LIVE_WIND_STOPS } from "@/lib/liveWind";
 
 export function StationLegend({ param, showHistoricDay }: { param: ParamDef; showHistoricDay?: boolean }) {
+  const rainStops = rainGradientFor(param);
+  const rainMax = rainStops[rainStops.length - 1].value;
+  const rainTicks = isCalendarRain(param) ? [0, 5, 20, 100, rainMax] :
+    param.key === "rain_rate" ? [0, 2, 10, 30, 60] : [0, 1, 5, 20, 100];
   const temperature = param.key === "temp" || param.key === "tmin" || param.key === "tmax";
   const low = TEMP_GRADIENT[0].value;
   const high = TEMP_GRADIENT[TEMP_GRADIENT.length - 1].value;
@@ -27,9 +31,9 @@ export function StationLegend({ param, showHistoricDay }: { param: ParamDef; sho
         <>
           <div data-testid="station-rainfall-scale" role="img" aria-label={`Sfumatura continua ${param.label} in ${param.unit}`}
             className="h-2.5 w-full rounded-md border border-white/10"
-            style={{ background: `linear-gradient(90deg, ${(param.key === "rain_rate" ? RATE_GRADIENT : RAIN_GRADIENT).map(({ value, color }) => `${color} ${Math.log1p(value) / Math.log1p(param.key === "rain_rate" ? 60 : 100) * 100}%`).join(", ")})` }} />
+            style={{ background: `linear-gradient(90deg, ${rainStops.map(({ value, color }) => `${color} ${Math.log1p(value) / Math.log1p(rainMax) * 100}%`).join(", ")})` }} />
           <div className="relative mt-1 h-3 font-num text-[9px] tabular-nums text-slate-300">
-            {(param.key === "rain_rate" ? [0, 2, 10, 30, 60] : [0, 1, 5, 20, 100]).map((v, i, a) => <span key={v} className="absolute" style={{ left: `${Math.log1p(v) / Math.log1p(a[a.length-1]) * 100}%`, transform: i === 0 ? undefined : i === a.length-1 ? "translateX(-100%)" : "translateX(-50%)" }}>{v}{i === a.length-1 ? "+" : ""}</span>)}
+            {rainTicks.map((v, i, a) => <span key={v} className="absolute" style={{ left: `${Math.log1p(v) / Math.log1p(rainMax) * 100}%`, transform: i === 0 ? undefined : i === a.length-1 ? "translateX(-100%)" : "translateX(-50%)" }}>{v}{i === a.length-1 ? "+" : ""}</span>)}
           </div>
         </>
       ) : (
@@ -39,7 +43,8 @@ export function StationLegend({ param, showHistoricDay }: { param: ParamDef; sho
           ))}
         </div>
       )}
-      {showHistoricDay && <p className="mt-1 text-[9px] text-slate-300">* CEDOC · cumulata di un giorno precedente</p>}
+      {isCalendarRain(param) && <p className="mt-1 text-[10px] text-slate-300">CEDOC · giorni di calendario, incluso il giorno in corso</p>}
+      {showHistoricDay && <p className="mt-1 text-[9px] text-slate-300">* CEDOC · periodo precedente, data nella scheda</p>}
     </div>
   );
 }

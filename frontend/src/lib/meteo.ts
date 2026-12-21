@@ -2,7 +2,7 @@ import type { Freshness, Station } from "@/lib/types";
 
 export type ParamKey =
   | "temp" | "tmin" | "tmax" | "rh" | "wind_kmh" | "gust_kmh"
-  | "rain_rate" | "rain_today" | "rain_48h" | "pressure_hpa"
+  | "rain_rate" | "rain_today" | "rain_48h" | "rain_3d" | "rain_4d" | "pressure_hpa"
   | "water_temp_c" | "sea_level_m" | "wave_height_significant_m" | "wave_height_max_m" | "period_mean_s" | "period_peak_s" | "wave_direction_mean_deg" | "current_speed_ms" | "current_direction_deg";
 
 interface RampStop { max: number; color: string; label: string }
@@ -17,6 +17,7 @@ export interface ParamDef {
   dayBound: boolean; // daily extreme / accumulation: valid only for the current local day
   rain: boolean; // includes rain-only gauges (CEDOC)
   marine?: boolean; // parameter supplied by marine observation networks
+  cedocOnly?: boolean;
 }
 
 // Colori continui per temperatura, Tmin e Tmax: gli stessi nodi
@@ -75,6 +76,21 @@ export const RAIN_GRADIENT = [
   { value: 5, color: "#2563EB" }, { value: 20, color: "#7C3AED" },
   { value: 50, color: "#DB2777" }, { value: 100, color: "#EF4444" },
 ] as const;
+// Calendar accumulations need a wider scale than short-period rainfall.
+export const MULTIDAY_RAIN_GRADIENT = [
+  ...RAIN_GRADIENT,
+  { value: 200, color: "#B91C1C" }, { value: 300, color: "#881337" },
+  { value: 400, color: "#4A044E" },
+] as const;
+export function isCalendarRain(p: Pick<ParamDef, "key">): boolean {
+  return p.key === "rain_3d" || p.key === "rain_4d";
+}
+export function rainGradientFor(p: Pick<ParamDef, "key">): readonly { value: number; color: string }[] {
+  if (p.key === "rain_rate") return RATE_GRADIENT;
+  if (p.key === "rain_3d") return MULTIDAY_RAIN_GRADIENT.slice(0, -1);
+  if (p.key === "rain_4d") return MULTIDAY_RAIN_GRADIENT;
+  return RAIN_GRADIENT;
+}
 export const RATE_GRADIENT = [
   { value: 0, color: "#64748B" }, { value: 0.5, color: "#38BDF8" },
   { value: 2, color: "#2563EB" }, { value: 10, color: "#7C3AED" },
@@ -126,6 +142,8 @@ export const PARAMS: ParamDef[] = [
   { key: "rain_rate", label: "Intensità pioggia", short: "mm/h", unit: "mm/h", decimals: 1, ramp: RATE, dayBound: false, rain: true },
   { key: "rain_today", label: "Pioggia oggi", short: "Oggi", unit: "mm", decimals: 1, ramp: RAIN, dayBound: true, rain: true },
   { key: "rain_48h", label: "Pioggia 48 h", short: "48h", unit: "mm", decimals: 1, ramp: RAIN, dayBound: false, rain: true },
+  { key: "rain_3d", label: "Pioggia 3 giorni", short: "3 gg", unit: "mm", decimals: 1, ramp: RAIN, dayBound: false, rain: true, cedocOnly: true },
+  { key: "rain_4d", label: "Pioggia 4 giorni", short: "4 gg", unit: "mm", decimals: 1, ramp: RAIN, dayBound: false, rain: true, cedocOnly: true },
   { key: "pressure_hpa", label: "Pressione", short: "hPa", unit: "hPa", decimals: 1, ramp: PRESS, dayBound: false, rain: false },
   { key: "water_temp_c", label: "Temperatura acqua", short: "T acqua", unit: "°C", decimals: 1, ramp: MARINE_TEMP, dayBound: false, rain: false, marine: true },
   { key: "sea_level_m", label: "Livello del mare", short: "Livello", unit: "m", decimals: 3, ramp: [{ max: -0.5, color: "#2563EB", label: "<−0,5" }, { max: 0, color: "#06B6D4", label: "−0,5–0" }, { max: 0.5, color: "#10B981", label: "0–0,5" }, { max: 1, color: "#EAB308", label: "0,5–1" }, { max: 2, color: "#F97316", label: "1–2" }, { max: Infinity, color: "#EF4444", label: ">2" }], dayBound: false, rain: false, marine: true },
@@ -158,7 +176,7 @@ export const NETWORK_META: Record<string, { label: string; short: string; color:
 export function colorFor(p: ParamDef, v: number): string {
   if (p.rain || p.key === "temp" || p.key === "tmin" || p.key === "tmax") {
     // Interpolazione lineare RGB: il colore non salta più fra soglie discrete.
-    const stops = p.rain ? p.key === "rain_rate" ? RATE_GRADIENT : RAIN_GRADIENT : TEMP_GRADIENT;
+    const stops = p.rain ? rainGradientFor(p) : TEMP_GRADIENT;
     return gradientColor(v, stops, p.rain);
   }
   return (p.ramp.find((stop) => v <= stop.max) ?? p.ramp[p.ramp.length - 1]).color;
@@ -208,7 +226,7 @@ export function freshnessFor(s: Station, p: ParamDef): Freshness {
 }
 
 export function cedocMeasurementFor(s: Station, p: ParamDef) {
-  return p.key === "rain_today" || p.key === "rain_48h" ? s.cedoc?.[p.key] : undefined;
+  return p.key === "rain_today" || p.key === "rain_48h" || p.key === "rain_3d" || p.key === "rain_4d" ? s.cedoc?.[p.key] : undefined;
 }
 
 export function observationTimeFor(s: Station, p: ParamDef): string | null {
@@ -220,12 +238,24 @@ export function stationParameterLabel(s: Station, p: ParamDef): string {
   if (p.key === "rain_today" && daily && daily.local_day !== ROME_LOCAL_DAY.format(new Date())) {
     return `Pioggia del ${fmtDay(daily.local_day)}`;
   }
+  const calendar = isCalendarRain(p) ? cedocMeasurementFor(s, p) : undefined;
+  if (calendar && calendar.local_day !== ROME_LOCAL_DAY.format(new Date())) {
+    return `${p.label} · al ${fmtDay(calendar.local_day)}`;
+  }
   return p.label;
+}
+
+export function calendarRainPeriod(s: Station, p: ParamDef): string | null {
+  const m = isCalendarRain(p) ? cedocMeasurementFor(s, p) : undefined;
+  if (!m?.period_start) return null;
+  const start = new Date(m.period_start), observed = new Date(m.observed_at);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(observed.getTime())) return null;
+  return `Dal ${fmtDay(romeObservationDay(start))} ${ROME_HM.format(start)} · riferimento CEDOC ${fmtDay(m.local_day)} ${ROME_HM.format(observed)}`;
 }
 
 export function stationMarkerValue(s: Station, p: ParamDef, value: number | null): string {
   if (value === null) return s.last && s.cedoc ? "•" : "n.d.";
-  const historicDay = p.key === "rain_today" && stationParameterLabel(s, p) !== p.label;
+  const historicDay = (p.key === "rain_today" || isCalendarRain(p)) && stationParameterLabel(s, p) !== p.label;
   return fmtValue(value, p) + (historicDay ? "*" : "");
 }
 

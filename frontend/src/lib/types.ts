@@ -10,7 +10,10 @@ export interface CedocMeasurement {
   source_url: string | null;
   freshness: Freshness;
   retained: boolean;
-  observed_at_basis?: "station_precipitation_report";
+  observed_at_basis?: "station_precipitation_report" | "sensor_latest_observation";
+  window_kind?: "calendar_days";
+  calendar_days?: number;
+  period_start?: string;
 }
 
 export interface Station {
@@ -40,6 +43,8 @@ export interface Station {
   rain_rate: number | null;
   rain_today: number | null;
   rain_48h: number | null;
+  rain_3d?: number | null;
+  rain_4d?: number | null;
   rain_48h_source: string | null;
   pressure_hpa: number | null;
   last: string | null;
@@ -48,7 +53,7 @@ export interface Station {
   age_min: number | null;
   freshness: Freshness;
   rain_only: boolean;
-  cedoc?: Partial<Record<"rain_today" | "rain_48h", CedocMeasurement>>;
+  cedoc?: Partial<Record<"rain_today" | "rain_48h" | "rain_3d" | "rain_4d", CedocMeasurement>>;
   observation_type: string | null;
   raw_message: string | null;
   source_url: string | null;

@@ -17,7 +17,7 @@ import HealthDialog from "@/components/HealthDialog";
 import { AromeLegend, DpcAccumulationLegend, LightningLegend, LiveWindLegend, OperaLegend, RadarLegend, StationLegend, ThermalMapLegend } from "@/components/Legends";
 import { useAlerts, useAromeComplete, useAromePoint, useDpcAccumulation, useRadar, useRain48, useStations, useWindField, useWindMeta, useThermalAnalysis, useThermalContours } from "@/hooks/useMeteo";
 import { useIsDesktop, usePersistentState } from "@/hooks/usePersistentState";
-import { AROME_PRECIP_KEY, NETWORK_META, networkGroup, PARAMS, PARAM_BY_KEY, fmtDayTime, fmtTime, stationParameterLabel, type ParamKey } from "@/lib/meteo";
+import { AROME_PRECIP_KEY, NETWORK_META, isCalendarRain, networkGroup, PARAMS, PARAM_BY_KEY, fmtDayTime, fmtTime, stationParameterLabel, type ParamKey } from "@/lib/meteo";
 import { mercatorImage } from "@/lib/mercator";
 import { useLightning } from "@/lib/lightning";
 import { useLiveWind } from "@/lib/liveWind";
@@ -233,12 +233,13 @@ export default function Home() {
   const marineView = showIspraBuoys || showRonBuoys;
   const visible = useMemo(
     () => all.filter((s) => {
+      if (param.cedocOnly && s.network !== "cedoc") return false;
       const isIspra = s.network === "mareografico";
       const isRon = s.network === "ron";
       if (isIspra || isRon) return (isIspra && showIspraBuoys || isRon && showRonBuoys) && networks[networkGroup(s.network)] !== false;
       return !marineView && networks[networkGroup(s.network)] !== false && (param.rain || !s.rain_only);
     }),
-    [all, networks, param.rain, marineView, showIspraBuoys, showRonBuoys],
+    [all, networks, param.rain, param.cedocOnly, marineView, showIspraBuoys, showRonBuoys],
   );
   const selected = all.find((s) => s.id === selectedId) ?? null;
   const simpleSearchResults = useMemo(() => searchPlaces(simpleSearch, MUNICIPALITIES as Municipality[], all), [simpleSearch, all]);
@@ -699,6 +700,7 @@ export default function Home() {
   }, []);
 
   const pick = (s: Station) => {
+    if (isCalendarRain(param)) setSimplePlace(null);
     setSelectedId(s.id);
     setFlyTo({ lat: s.lat, lon: s.lon, seq: Date.now() });
     if (!isDesktop) setSheet("none");
@@ -919,7 +921,10 @@ export default function Home() {
   useEffect(() => { if (!windPointEnabled) setWindPoint(null); }, [windPointEnabled]);
   const mapProps = {
     satelliteBounds: satProduct ? satDomainBounds ?? shownSat?.overlay.bounds ?? MEDITERRANEAN_BOUNDS : null,
-    basemap, stations: visible, param, selectedId, onSelect: setSelectedId, radar: mapRadarLayer,
+    basemap, stations: visible, param, selectedId, onSelect: (id: string | null) => {
+      if (id && isCalendarRain(param)) setSimplePlace(null);
+      setSelectedId(id);
+    }, radar: mapRadarLayer,
     radarPoint: radarLayer ? radarPoint : null,
     onRadarPoint: (point: RadarPoint) => { setRadarPoint(point); setAromePoint(null); },
     aromePointEnabled: anim === "arome" && !!aromeUrl && readyKey === `overlay:${aromeUrl}`,
@@ -944,7 +949,7 @@ export default function Home() {
   const legends = (
     <>
       {thermalLayer && thermalEnabled && thermalDisplay !== "stations" && <div className="mb-1"><ThermalMapLegend title={thermalVariable==="temp"?"Temperatura interpolata":thermalVariable==="tmin"?"Minima giornaliera interpolata":"Massima giornaliera interpolata"} /></div>}
-      {anim === "arome" ? aromeLegend : stationsLayerVisible && <StationLegend param={param} showHistoricDay={param.key === "rain_today" && visible.some((station) => stationParameterLabel(station, param) !== param.label)} />}
+      {anim === "arome" ? aromeLegend : stationsLayerVisible && <StationLegend param={param} showHistoricDay={(param.key === "rain_today" || isCalendarRain(param)) && visible.some((station) => stationParameterLabel(station, param) !== param.label)} />}
       {hydrometersOn && <HydroLegend count={hydrometersQ.data?.length ?? 0} />}
       {accumulationLayer && <DpcAccumulationLegend product={accumulationLayer.product} time={accumulationLayer.time} />}
       {liveWindOn && !mode3d && <LiveWindLegend time={liveWindQ.isError ? "non disponibile" : liveWindTime} />}
@@ -1213,11 +1218,12 @@ export default function Home() {
         onResetMap={() => mapControls.fitSardinia()}
       >
         <div className="pointer-events-none fixed inset-x-2 bottom-[calc(4.2rem+env(safe-area-inset-bottom))] z-20 mx-auto flex max-h-[43dvh] max-w-2xl flex-col gap-2 md:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:right-6 md:left-auto md:max-h-[48dvh] md:w-[min(34rem,calc(100vw-3rem))]">
-          {simpleSelectedPlace && <SimpleWeatherCard place={simpleSelectedPlace} station={simpleCardStation} distanceKm={simpleCardDistance} timeLabel={simpleCardTime}
+          {simpleSelectedPlace && <SimpleWeatherCard place={simpleSelectedPlace} station={simpleCardStation} param={param} distanceKm={simpleCardDistance} timeLabel={simpleCardTime}
             favorite={simpleFavorites.some((item) => item.id === simpleSelectedPlace.id)} onFavorite={() => toggleSimpleFavorite(simpleSelectedPlace)}
             onClose={() => { setSimplePlace(null); setSelectedId(null); }} nearby={simpleCardNearby} onPickStation={(station) => chooseSimplePlace({
               id: `station:${station.id}`, name: station.name, lat: station.lat, lon: station.lon, kind: "centralina", subtitle: `Centralina · ${station.network}`, stationId: station.id,
             })} />}
+          {isCalendarRain(param) && stationsLayerVisible && anim === "none" && !thermalEnabled && !accumulationProduct && <div className="pointer-events-auto"><StationLegend param={param} /></div>}
           {timeline && <div className="pointer-events-auto">{timeline}</div>}
           {aromeLegend && <div className="pointer-events-auto">{aromeLegend}</div>}
           {simpleError && <div role="status" className="pointer-events-auto rounded-xl border border-amber-400 bg-slate-950 p-3 text-sm text-amber-100">{simpleError}</div>}

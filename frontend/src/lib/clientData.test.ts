@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("leaflet", () => ({ default: {} }));
 
 import { getAlerts, getArome, getAromeComplete, getRadar, getSatellite, getStationHistory, getStations, getWindMeta, satelliteTimes } from "./clientData";
-import { PARAM_BY_KEY, stationParameterLabel } from "./meteo";
+import { calendarRainPeriod, colorFor, PARAM_BY_KEY, stationParameterLabel, valueOf } from "./meteo";
 
 const oldRun = "2026-11-10T18:00:00Z";
 const newRun = "2026-11-11T03:00:00Z";
@@ -213,6 +213,41 @@ describe("CEDOC station measurements", () => {
   const report = (stations: object[], extra: object = {}) => ({ stations, generated_at: "2026-11-26T00:16:00Z", ...extra });
 
   afterEach(() => vi.useRealTimers());
+
+  it("uses only verified calendar aggregates, with independent periods and no zero for missing data", async () => {
+    vi.useFakeTimers({ now: at });
+    const observed = "2026-11-26T00:15:00Z";
+    const calendar = (value: number, days: number, start: string) => ({
+      value, unit: "mm", observed_at: observed, fetched_at: observed, local_day: "2026-11-26",
+      window_kind: "calendar_days", calendar_days: days, period_start: start,
+      source_url: `${source}/sensore/451800/35523/20207`, status: "fresh",
+      observed_at_basis: "station_precipitation_report",
+    });
+    const stations = [
+      { ...catalog("451800"), variables: {
+        rain_3d: calendar(0, 3, "2026-11-23T23:00:00Z"),
+        rain_4d: calendar(203.4, 4, "2026-11-22T23:00:00Z"),
+      } },
+      { ...catalog("426400"), rain_48h: 50, last: observed, variables: {
+        rain_3d: { value: 50, observed_at: observed, unit: "mm" },
+      } },
+    ];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(
+      url.includes("/cedoc.json?") ? report(stations) :
+      url.includes("/cedoc_sites.json?") ? report(stations.map(({ station_id, name, lat, lon }) => ({ station_id, name, lat, lon }))) :
+      { stations: [] }
+    )));
+    const data = await getStations();
+    const first = data.stations.find((s) => s.id === "cedoc:451800")!;
+    const missing = data.stations.find((s) => s.id === "cedoc:426400")!;
+    expect(valueOf(first, PARAM_BY_KEY.rain_3d)).toBe(0);
+    expect(valueOf(first, PARAM_BY_KEY.rain_4d)).toBe(203.4);
+    expect(first.cedoc?.rain_4d).toMatchObject({ calendar_days: 4, period_start: "2026-11-22T23:00:00Z" });
+    expect(calendarRainPeriod(first, PARAM_BY_KEY.rain_4d)).toContain("riferimento CEDOC");
+    expect(valueOf(missing, PARAM_BY_KEY.rain_3d)).toBeNull();
+    expect(valueOf(missing, PARAM_BY_KEY.rain_4d)).toBeNull();
+    expect(colorFor(PARAM_BY_KEY.rain_4d, 200)).toBe("#B91C1C");
+  });
 
   it("merges live, historical and catalog rows by code, with separate times for each variable", async () => {
     vi.useFakeTimers({ now: at });
