@@ -31,6 +31,9 @@ test("published CEDOC rolling totals match the feed", async ({ page }, info) => 
       await page.getByTestId("station-search-input").fill(stationDisplayName({ name: row.name, station_id: row.station_id }, "cedoc"));
     } else await page.getByTestId("parameter-chip-" + key).click();
     await expect(page.getByTestId("station-legend")).toContainText(key === "rain_3d" ? "72 ore" : "96 ore");
+    const latest = page.getByTestId("cedoc-latest-observation");
+    await expect(latest).toContainText(days * 24 + " h");
+    await expect(latest).not.toContainText("n.d.");
     await page.getByTestId("station-item-cedoc-" + row.station_id).click();
     const card = page.getByTestId("station-popup-card");
     await expect(card).toBeVisible({ timeout: 20000 });
