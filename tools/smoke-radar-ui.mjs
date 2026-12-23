@@ -187,7 +187,16 @@ async function scenario(name, viewport, mobile) {
 
   // Richiudiamo il pannello affinché non intercetti i controlli della mappa.
   await page.getByTestId("radar-point-close").click();
-  const stationBadges2D = await page.locator('[data-testid="map-canvas"] .stn').count();
+  const markers = page.locator('[data-testid="map-canvas"] .stn');
+  if (mobile) {
+    // In modalità semplice le animazioni nascondono intenzionalmente le stazioni.
+    await markers.first().waitFor({ state: "detached", timeout: 10000 });
+    await page.getByTestId("simple-advanced-toggle").click();
+    await page.getByTestId("timeline-player").getByText("Radar DPC VMI · osservato").waitFor();
+    await waitForFrame(30000);
+  }
+  await markers.first().waitFor({ state: "visible", timeout: 20000 });
+  const stationBadges2D = await markers.count();
   assert.ok(stationBadges2D > 0, "Le stazioni devono restare visibili nella vista 2D");
   if (!mobile) await page.setViewportSize({ width: 1100, height: 675 });
   const switchTo3DAt = Date.now();
@@ -329,7 +338,7 @@ async function rasterFallbackScenario() {
   await page.goto(url + "?radar-smoke=fallback-" + Date.now(), { waitUntil: "domcontentloaded", timeout: 60000 });
   await page.getByTestId("app-root").waitFor({ timeout: 30000 });
   await page.waitForFunction(() => [...document.querySelectorAll("img.leaflet-tile")]
-    .some((image) => image.src.includes("arcgisonline.com")), undefined, { timeout: 30000 });
+    .some((image) => image.src.includes("arcgisonline.com") && image.complete && image.naturalWidth > 0), undefined, { timeout: 30000 });
   await page.waitForFunction(() => document.querySelectorAll(".stn").length > 0, undefined, { timeout: 30000 });
   const mapState = await page.evaluate(() => ({
     rasterTiles: [...document.querySelectorAll("img.leaflet-tile")]
