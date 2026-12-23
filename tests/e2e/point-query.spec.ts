@@ -121,8 +121,11 @@ for (const mode of ["simple", "advanced"] as const) {
     await expect(page.getByTestId("arome-legend")).toBeVisible({ timeout: 90_000 });
     const raster = page.locator(".leaflet-weather-pane img.leaflet-image-layer").last();
     await expect.poll(() => raster.evaluate((img: HTMLImageElement) => img.naturalWidth), { timeout: 90_000 }).toBeGreaterThan(0);
-    const map = page.getByTestId("map-canvas"), box = await map.boundingBox();
-    expect(box).toBeTruthy();
+    const map = page.getByTestId("map-canvas");
+    // WebKit can decode the raster while the mobile map still has zero height.
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+    await expect.poll(async () => (await map.boundingBox())?.height ?? 0,
+      { timeout: 20_000, message: "La mappa deve essere visibile e interrogabile" }).toBeGreaterThan(100);
     const panel = page.getByTestId("arome-point-panel");
     const values: number[] = [];
     let previousLat: string | null = null;
@@ -151,6 +154,8 @@ for (const mode of ["simple", "advanced"] as const) {
       return Number(await output.getAttribute("data-value"));
     };
     for (const [fx, fy] of [[0.43, 0.42], [0.55, 0.52], [0.48, 0.63]]) {
+      const box = await map.boundingBox();
+      expect(box?.height).toBeGreaterThan(100);
       const positions = [[fx, fy], ...Array.from({ length: 49 }, (_, i) => (i + 1) / 50)
         .flatMap(y => [0.04, 0.1, 0.2, 0.35, 0.55, 0.75, 0.9, 0.96].map(x => [x, y]))
         .sort((a, b) => Math.hypot(a[0] - fx, a[1] - fy) - Math.hypot(b[0] - fx, b[1] - fy))];
@@ -164,7 +169,7 @@ for (const mode of ["simple", "advanced"] as const) {
         const detail = await map.evaluate((element, candidates) => ({
           viewport: [innerWidth, innerHeight, document.documentElement.clientWidth, document.documentElement.clientHeight],
           rect: element.getBoundingClientRect().toJSON(),
-          hits: candidates.map(p => ({ ...p, hit: document.elementFromPoint(p.x, p.y)?.outerHTML.slice(0, 350) ?? null })),
+          hits: candidates.slice(0, 10).map(p => ({ ...p, hit: document.elementFromPoint(p.x, p.y)?.outerHTML.slice(0, 350) ?? null })),
         }), candidates);
         throw new Error("Nessun punto libero della mappa " + JSON.stringify(detail));
       }
