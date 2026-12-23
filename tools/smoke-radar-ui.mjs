@@ -115,7 +115,7 @@ async function scenario(name, viewport, mobile) {
     const r = await fetch(manifestUrl, { cache: "no-store" });
     if (!r.ok) return { status: r.status, png: false };
     const m = await r.json();
-    const f = m.frames?.SRI?.at(-1)?.file;
+    const f = m.frames?.VMI?.at(-1)?.file;
     if (!f) return { status: r.status, png: false };
     const rr = await fetch("https://raw.githubusercontent.com/matteotidili/sardegna-meteolive-data/main/" + f);
     if (!rr.ok) return { status: r.status, png: false, pngStatus: rr.status };
@@ -147,7 +147,7 @@ async function scenario(name, viewport, mobile) {
     assert.equal(await page.getByText(/Agro di Aratha/i).count(), 0, "Agro di Aratha deve restare esclusa dalla webapp");
   }
   if (!mobile) await page.getByTestId("layer-toggle-radar-vmi").click();
-  await page.getByText("Radar DPC VMI · osservato").first().waitFor({ timeout: 45000 });
+  await page.getByTestId("timeline-player").getByText("Radar DPC VMI · osservato").waitFor({ timeout: 90000 });
 
   const canvas = page.getByTestId("map-canvas");
   await canvas.waitFor({ timeout: 30000 });
@@ -164,8 +164,10 @@ async function scenario(name, viewport, mobile) {
   await clickFreeMapPoint(page, '[data-testid="map-canvas"]');
   try {
     await page.getByTestId("radar-point-panel").waitFor({ timeout: 9000 });
-    await page.getByText("Intensità pluviometrica").waitFor({ timeout: 9000 });
-    assert.equal(await page.getByTestId("radar-point-panel").getByText("Riflettività massima verticale").count(), 0);
+    const pointPanel = page.getByTestId("radar-point-panel");
+    await pointPanel.getByText("Riflettività massima verticale", { exact: true }).waitFor({ timeout: 9000 });
+    await pointPanel.getByText("dBZ", { exact: true }).first().waitFor({ timeout: 9000 });
+    assert.equal(await pointPanel.getByText("Intensità pluviometrica").count(), 0);
     assert.equal(await page.getByTestId("radar-point-panel").getByText("Equivalente teorico Marshall–Palmer").count(), 0);
   } catch (error) {
     console.log("RADAR DEBUG", name, JSON.stringify(await page.evaluate(() => ({

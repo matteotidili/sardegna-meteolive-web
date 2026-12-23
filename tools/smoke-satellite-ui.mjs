@@ -78,10 +78,10 @@ async function scenario(name, viewport, mobile) {
     name + ": il frame deve passare dall’archivio o dal proxy ad alta definizione del Worker");
   assert.equal(maps.length, 0, name + ": nessun GetMap diretto dal browser verso EUMETSAT");
   const archiveHit = archiveResponses.some((response) => response.status >= 200 && response.status < 300
-    && response.headers?.["x-satellite-source"] === "kv");
+    && ["kv", "edge"].includes(response.headers?.["x-satellite-source"]));
   const workerDetail = detailResponses.some((response) => response.status >= 200 && response.status < 300);
   assert.ok(archiveHit || workerDetail,
-    name + ": il raster deve essere servito dall’archivio KV o dal proxy Worker per i crop nativi");
+    name + ": il raster deve essere servito dall’archivio KV, dalla cache edge o dal proxy Worker per i crop nativi");
   for (const response of detailResponses.filter((item) => item.status >= 200 && item.status < 300)) {
     const detailUrl = new URL(response.url);
     assert.equal(detailUrl.searchParams.get("width"), "2048", name + ": il crop Worker deve mantenere la risoluzione nativa");
