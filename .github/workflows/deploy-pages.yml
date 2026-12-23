@@ -73,7 +73,8 @@ jobs:
         run: npm install --no-save --no-audit --no-fund
       - name: Install Chromium
         working-directory: tests
-        run: npx playwright install --with-deps chromium
+        timeout-minutes: 5
+        run: npx playwright install --with-deps --only-shell chromium
       - name: Verify all AROME legends against the deployed site
         working-directory: tests
         env:
@@ -108,7 +109,8 @@ jobs:
         run: npm install --no-save --no-audit --no-fund
       - name: Install Chromium and WebKit
         working-directory: tests
-        run: npx playwright install --with-deps chromium webkit
+        timeout-minutes: 5
+        run: npx playwright install --with-deps --only-shell chromium webkit
       - name: Compare deployed point values with numerical fields
         working-directory: tests
         env:
@@ -128,7 +130,8 @@ jobs:
         run: npm install --no-save --no-audit --no-fund
       - name: Install Chromium
         working-directory: tests
-        run: npx playwright install --with-deps chromium
+        timeout-minutes: 5
+        run: npx playwright install --with-deps --only-shell chromium
       - name: Verify CEDOC calendar totals on desktop and mobile
         working-directory: tests
         env:
