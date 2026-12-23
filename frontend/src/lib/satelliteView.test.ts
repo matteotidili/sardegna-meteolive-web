@@ -48,7 +48,7 @@ describe("Mediterranean satellite archive", () => {
     expect(satelliteArchiveBoundsForView(null)).toEqual([[29.5, -8], [48.2, 37.5]]);
   });
 
-  it("maps the six retained satellite products to shared archive packages without browser WMS fallbacks", () => {
+  it("maps the five retained satellite products to shared archive packages without browser WMS fallbacks", () => {
     const bounds: [number, number][] = [[37.8, 6.8], [42.4, 11.3]];
     const direct = "https://view.eumetsat.int/geoserver/mtg_fd/ir105_hrfi/ows?time=2026-12-05T16%3A20%3A00Z";
     const time = "2026-12-05T16:20:00Z";
@@ -57,14 +57,13 @@ describe("Mediterranean satellite archive", () => {
     expect(sandwich.searchParams.has("fallback")).toBe(false);
     const products: Array<[string, string, string]> = [
       ["mtg_fd:ir105_hrfi", "", "image/jpeg"], ["mtg_fd:vis06_hrfi", "", "image/jpeg"],
-      ["msg_fes:rdt", "", "image/png"], ["mtg_fd:rgb_geocolour", "", "image/png"],
+      ["mtg_fd:rgb_geocolour", "", "image/png"],
       ["mtg_fd:rgb_cloudtype", "", "image/png"],
     ];
     const paths = products.map(([layer, style, format]) => new URL(satelliteArchiveUrl(layer, style, bounds, time, direct, format)!).pathname);
     expect(paths).toEqual([
       "/satellite-frame/ir105/sardegna/20261205T1620Z.jpg",
       "/satellite-frame/vis06/sardegna/20261205T1620Z.jpg",
-      "/satellite-frame/rdt/sardegna/20261205T1620Z.png",
       "/satellite-frame/geocolour/sardegna/20261205T1620Z.png",
       "/satellite-frame/cloudtype/sardegna/20261205T1620Z.png",
     ]);

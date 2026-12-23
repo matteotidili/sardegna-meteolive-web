@@ -47,9 +47,9 @@ it("combines new station history with earlier rain and retains good series throu
   await expect(getStationHistory(station)).resolves.toMatchObject({ points: history.points, retained: true });
 });
 
-it("loads the six timelines from the archived manifest without browser-side EUMETSAT catalog requests", async () => {
+it("loads the five timelines from the archived manifest without browser-side EUMETSAT catalog requests", async () => {
   const recent = new Date(Date.now() - 10 * 60_000).toISOString();
-  const products = ["ir105", "vis06", "sandwich", "rdt", "geocolour", "cloudtype"].map((product) => ({
+  const products = ["ir105", "vis06", "sandwich", "geocolour", "cloudtype"].map((product) => ({
     product, label: product, layer: product, attribution: "EUMETSAT", format: "image/png", step_minutes: 10,
     wms_url: "https://view.eumetsat.int/geoserver/wms", bounds: [[29.5, -8], [48.2, 37.5]],
     frames: [recent], latest: recent, daytime_only: false,
@@ -60,7 +60,7 @@ it("loads the six timelines from the archived manifest without browser-side EUME
   const catalogs = await Promise.all(products.map(({ product }) => getSatellite(product)));
   expect(fetcher).toHaveBeenCalledOnce();
   expect(String(fetcher.mock.calls[0][0])).toBe("https://sardegna-meteolive-arome.matteotidili.workers.dev/satellite-manifest");
-  expect(catalogs.map(({ product }) => product)).toEqual(["ir105", "vis06", "sandwich", "rdt", "geocolour", "cloudtype"]);
+  expect(catalogs.map(({ product }) => product)).toEqual(["ir105", "vis06", "sandwich", "geocolour", "cloudtype"]);
   expect(catalogs.every(({ frames }) => frames.length === 1)).toBe(true);
 });
 

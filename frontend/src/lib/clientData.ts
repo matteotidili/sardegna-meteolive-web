@@ -749,6 +749,7 @@ export function satelliteTimes(text: string, retentionMinutes: number, _stepMinu
   return { frames: [...instants].sort((a, b) => a - b).map((at) => new Date(at).toISOString()) };
 }
 
+const ARCHIVED_PRODUCTS = new Set(["ir105", "vis06", "sandwich", "geocolour", "cloudtype"]);
 const SATELLITE_MANIFEST_URL = "https://sardegna-meteolive-arome.matteotidili.workers.dev/satellite-manifest";
 const SATELLITE_MANIFEST_STORAGE_KEY = "sardegna-meteolive:satellite-manifest:v1";
 // The Worker stores each complete frame package for four hours. Keep a small
@@ -762,7 +763,7 @@ function parseSatelliteProducts(value: unknown, retained: boolean): SatelliteFra
   const products = ((value as { products: unknown[] }).products).flatMap((raw) => {
     if (!raw || typeof raw !== "object") return [];
     const item = raw as SatelliteFrames;
-    if (typeof item.product !== "string" || !Array.isArray(item.frames)) return [];
+    if (!ARCHIVED_PRODUCTS.has(item.product) || !Array.isArray(item.frames)) return [];
     const frames = item.frames.filter((frame): frame is string => {
       if (typeof frame !== "string") return false;
       const at = Date.parse(frame);
@@ -816,10 +817,10 @@ async function getSatelliteManifest(signal?: AbortSignal): Promise<SatelliteFram
 
 export async function getSatellite(product: string, signal?: AbortSignal): Promise<SatelliteFrames> {
   const key = product === "truecolour" ? "geocolour" : product;
-  if (!["ir105", "vis06", "sandwich", "rdt", "geocolour", "cloudtype"].includes(key)) {
+  if (!ARCHIVED_PRODUCTS.has(key)) {
     throw new Error("Prodotto satellitare non supportato");
   }
   const catalog = (await getSatelliteManifest(signal)).find((item) => item.product === key);
-  if (!catalog?.frames.length) throw new Error("Nessun fotogramma archiviato disponibile nelle ultime tre ore");
+  if (!catalog?.frames.length) throw new Error("Nessun fotogramma archiviato disponibile nella finestra di archivio");
   return catalog;
 }

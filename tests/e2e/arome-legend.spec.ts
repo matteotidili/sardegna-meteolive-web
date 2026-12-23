@@ -177,7 +177,8 @@ test("mobile category buttons open their contextual panels and expose each produ
       for (const code of ["srt1", "cum3", "cum6", "cum12", "cum24"]) await expect(page.getByTestId(`dpc-accumulation-${code}`)).toBeVisible();
     }
     if (category === "satellite") {
-      for (const product of ["vis06", "ir105", "sandwich", "truecolour", "cloudtype", "rdt"]) await expect(page.getByTestId(`layer-toggle-sat-${product}`)).toBeVisible();
+      await expect(sheet.locator('[data-testid^="layer-toggle-sat-"]')).toHaveCount(5);
+      for (const product of ["vis06", "ir105", "sandwich", "truecolour", "cloudtype"]) await expect(page.getByTestId(`layer-toggle-sat-${product}`)).toBeVisible();
       await page.getByTestId("layer-toggle-sat-vis06").click();
       await expect(sheet).toBeHidden();
       await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("smm2:active-layer") ?? "null"))).toBe("sat-vis06");

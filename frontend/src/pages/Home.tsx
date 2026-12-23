@@ -213,7 +213,7 @@ export default function Home() {
     const selected = satProduct ? activeSatellites : [];
     const next = selected.includes(key) ? selected.filter((k) => k !== key) : [...selected, key];
     setSatellites(next);
-    if (!selected.includes(key) && next.length > 1 && satelliteOpacity[key] === undefined) setSatelliteOpacity({ ...satelliteOpacity, [key]: key === "rdt" ? 1 : 0.5 });
+    if (!selected.includes(key) && next.length > 1 && satelliteOpacity[key] === undefined) setSatelliteOpacity({ ...satelliteOpacity, [key]: 0.5 });
     setAnim(next.length ? `sat-${next[0]}` : "none");
     setPlaying(false);
   };
@@ -729,7 +729,6 @@ export default function Home() {
     : null;
   const satelliteLegend = useMemo<React.ReactNode>(() => {
     if (satProduct === "sandwich") return undefined;
-    if (satProduct === "rdt") return <div className="text-[10px] text-slate-200"><span className="mr-1 inline-block h-3 w-3 border-2 border-red-500" />Contorni delle celle convettive identificate dal satellite · RDT (NWC SAF)</div>;
     if (satProduct !== "cloudtype") return undefined;
     return <details className="text-[10px] text-slate-200"><summary className="cursor-pointer">Legenda Cloud Type RGB · italiano</summary><div className="grid grid-cols-2 gap-1 py-2">{[
       ["#df2929", "Cirri sottili; rosso più scuro sul mare"],
