@@ -4,7 +4,8 @@ export default defineConfig({
   testDir: "./e2e",
   testMatch: "point-query.spec.ts",
   timeout: 180_000,
-  workers: 4,
+  // These checks exercise the live public proxy and its rate-limited upstream.
+  workers: 1,
   reporter: "list",
   use: {
     baseURL: process.env.METEOLIVE_TEST_URL ?? "http://localhost:3000",

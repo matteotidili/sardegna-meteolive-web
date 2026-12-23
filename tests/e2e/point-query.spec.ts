@@ -19,6 +19,9 @@ async function openControls(page: Page, mode: "simple" | "advanced", mobile: boo
   await expect(page.getByTestId("arome-controls")).toBeVisible();
 }
 
+// Reuse only immutable source indexes. Each browser still fetches the actual data independently.
+const indexes = new Map<string, any>();
+
 // Independent decoder for the published pack. It deliberately does not import
 // the application's grid or decoding functions.
 async function sourceValue(api: APIRequestContext, manifest: any, parameter: string, lead: number,
@@ -30,9 +33,14 @@ async function sourceValue(api: APIRequestContext, manifest: any, parameter: str
   if (lon < g.west || lon > g.east || lat < g.south || lat > g.north || x < 0 || y < 0 || x >= g.width || y >= g.height) return null;
   const shard = field.shards?.find((s: any) => s.frames.some((f: any) => f.lead_hours === lead)) ?? field;
   const viaProxy = (raw: string) => proxyUrl(raw, proxy);
-  const indexResponse = await api.get(viaProxy(shard.index_url));
-  expect(indexResponse.ok()).toBeTruthy();
-  const index = await indexResponse.json();
+  const indexUrl = viaProxy(shard.index_url);
+  let index = indexes.get(indexUrl);
+  if (!index) {
+    const indexResponse = await api.get(indexUrl);
+    expect(indexResponse.status(), parameter + " index H+" + lead).toBe(200);
+    index = await indexResponse.json();
+    indexes.set(indexUrl, index);
+  }
   const frame = index.frames.find((f: any) => f.lead_hours === lead);
   const tile = frame?.tiles.find((t: any) => x >= t.x && x < t.x + t.width && y >= t.y && y < t.y + t.height);
   if (!tile) return null;
