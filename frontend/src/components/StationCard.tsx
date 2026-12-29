@@ -71,7 +71,10 @@ export default function StationCard({ station: s, param, onClose, className }: P
       {(!cedoc || selectedTime) && (
         <div className="mt-3 flex flex-wrap items-center gap-1.5 font-num text-[11px] text-slate-300" data-testid="station-card-time">
           <Clock className="size-3 shrink-0" /> {(s.network === "mareografico" || s.network === "ron") ? `Ultimo rilievo ${s.network === "ron" ? "RON" : "ISPRA"}: ${fmtTime(s.last)}` : `${selectedMeasurement?.observed_at_basis ? "Rilevamento CEDOC" : "Osservazione"} ${fmtTime(selectedTime)}`}
-          {cedoc && <span className={cn("rounded border px-1.5 py-0.5", FRESHNESS_CLASS[selectedFreshness])}>{FRESHNESS_LABEL[selectedFreshness]}</span>}
+          <span className={cn("rounded border px-1.5 py-0.5", FRESHNESS_CLASS[selectedFreshness])}>
+            {selectedFreshness === "historic" ? "Storico · dato obsoleto" : FRESHNESS_LABEL[selectedFreshness]}
+            {selectedTime && selectedFreshness !== "unavailable" && <span> · {Math.max(0, Math.floor((Date.now() - Date.parse(selectedTime)) / 60000))} min fa</span>}
+          </span>
           {selectedMeasurement?.retained && <span>Ultima misura conservata</span>}
         </div>
       )}
