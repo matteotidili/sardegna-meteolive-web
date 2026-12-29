@@ -18,7 +18,7 @@ import HealthDialog from "@/components/HealthDialog";
 import { AromeLegend, DpcAccumulationLegend, LightningLegend, LiveWindLegend, OperaLegend, RadarLegend, StationLegend, ThermalMapLegend } from "@/components/Legends";
 import { useAlerts, useAromeComplete, useAromePoint, useDpcAccumulation, useRadar, useRain48, useStations, useWindField, useWindMeta, useThermalAnalysis, useThermalContours } from "@/hooks/useMeteo";
 import { useIsDesktop, usePersistentState } from "@/hooks/usePersistentState";
-import { AROME_PRECIP_KEY, NETWORK_META, isMultiDayRain, networkGroup, PARAMS, PARAM_BY_KEY, fmtDayTime, fmtTime, stationParameterLabel, type ParamDef, type ParamKey } from "@/lib/meteo";
+import { freshnessFor, AROME_PRECIP_KEY, NETWORK_META, isMultiDayRain, networkGroup, PARAMS, PARAM_BY_KEY, fmtDayTime, fmtTime, stationParameterLabel, type ParamDef, type ParamKey } from "@/lib/meteo";
 import { mercatorImage } from "@/lib/mercator";
 import { useLightning } from "@/lib/lightning";
 import { useLiveWind } from "@/lib/liveWind";
@@ -242,12 +242,17 @@ export default function Home() {
     }),
     [all, networks, param.rain, param.cedocOnly, marineView, showIspraBuoys, showRonBuoys],
   );
+  // Keep the full catalogue searchable, including offline stations.
+  const liveStations = useMemo(() => visible.filter((station) => {
+    const state = freshnessFor(station, param);
+    return state === "fresh" || state === "stale";
+  }), [visible, param]);
   const selected = all.find((s) => s.id === selectedId) ?? null;
   const simpleSearchResults = useMemo(() => searchPlaces(simpleSearch, MUNICIPALITIES as Municipality[], all), [simpleSearch, all]);
   const simpleNearby = useMemo(() => {
     if (!simplePlace) return [];
     const municipalityName = simplePlace.kind === "comune" ? simplePlace.name : "";
-    return all.filter((station) => station.temp != null && !station.rain_only && station.freshness !== "unavailable")
+    return all.filter((station) => station.temp != null && !station.rain_only && ["fresh", "stale"].includes(station.freshness))
       .map((station) => ({ station, distance: distanceKm(simplePlace.lat, simplePlace.lon, station.lat, station.lon),
         sameTown: municipalityName !== "" && station.name.toLocaleLowerCase("it-IT").startsWith(municipalityName.toLocaleLowerCase("it-IT")) }))
       .sort((a, b) => Number(b.sameTown) - Number(a.sameTown) || a.distance - b.distance || (a.station.age_min ?? Infinity) - (b.station.age_min ?? Infinity))
@@ -267,7 +272,7 @@ export default function Home() {
   const chooseSimplePlace = useCallback((place: SearchPlace) => {
     setSimplePlace(place); setSimpleError("");
     const station = place.stationId ? all.find((item) => item.id === place.stationId) : all
-      .filter((item) => item.temp != null && !item.rain_only && item.freshness !== "unavailable")
+      .filter((item) => item.temp != null && !item.rain_only && ["fresh", "stale"].includes(item.freshness))
       .map((item) => ({ item, distance: distanceKm(place.lat, place.lon, item.lat, item.lon), sameTown: item.name.toLocaleLowerCase("it-IT").startsWith(place.name.toLocaleLowerCase("it-IT")) }))
       .sort((a, b) => Number(b.sameTown) - Number(a.sameTown) || a.distance - b.distance || (a.item.age_min ?? Infinity) - (b.item.age_min ?? Infinity))
       .find((item) => item.distance <= 20)?.item;
@@ -306,7 +311,7 @@ export default function Home() {
     const candidate = place.stationId ? all.find((item) => item.id === place.stationId)
       ? { item: all.find((item) => item.id === place.stationId)!, distance: 0 }
       : undefined : all
-      .filter((item) => item.temp != null && !item.rain_only && item.freshness !== "unavailable")
+      .filter((item) => item.temp != null && !item.rain_only && ["fresh", "stale"].includes(item.freshness))
       .map((item) => ({ item, distance: distanceKm(place.lat, place.lon, item.lat, item.lon), sameTown: place.kind === "comune" && item.name.toLocaleLowerCase("it-IT").startsWith(place.name.toLocaleLowerCase("it-IT")) }))
       .sort((a, b) => Number(b.sameTown) - Number(a.sameTown) || a.distance - b.distance || (a.item.age_min ?? Infinity) - (b.item.age_min ?? Infinity))
       .find((item) => item.distance <= 20);
@@ -878,7 +883,7 @@ export default function Home() {
       is3d={mode3d} lightning={lightningOn} setLightning={setLightningOn} lightningStatus={lightning.status} strokeCount={lightning.strokes.length}
       liveWind={liveWindOn} setLiveWind={setLiveWindOn} liveWindSub={liveWindSub}
       stationArrows={stationArrowsOn} setStationArrows={setStationArrowsOn}
-      arrowCount={visible.filter((s) => s.wind_kmh != null && s.wind_dir != null && s.freshness !== "unavailable").length}
+      arrowCount={liveStations.filter((s) => s.wind_kmh != null && s.wind_dir != null && s.freshness !== "unavailable").length}
       boundaries={boundariesOn} setBoundaries={setBoundariesOn} subregions={subregionsOn} setSubregions={setSubregionsOn}
       municipalities={municipalOn} setMunicipalities={setMunicipalOn}
       territories={territoriesOn} setTerritories={setTerritoriesOn} territoryGroups={territoryGroups}
@@ -921,7 +926,7 @@ export default function Home() {
   useEffect(() => { if (!windPointEnabled) setWindPoint(null); }, [windPointEnabled]);
   const mapProps = {
     satelliteBounds: satProduct ? satDomainBounds ?? shownSat?.overlay.bounds ?? MEDITERRANEAN_BOUNDS : null,
-    basemap, stations: visible, param, selectedId, onSelect: (id: string | null) => {
+    basemap, stations: liveStations, param, selectedId, onSelect: (id: string | null) => {
       if (id && isMultiDayRain(param)) setSimplePlace(null);
       setSelectedId(id);
     }, radar: mapRadarLayer,
@@ -953,7 +958,7 @@ export default function Home() {
   const legends = (
     <>
       {thermalLayer && thermalEnabled && thermalDisplay !== "stations" && <div className="mb-1"><ThermalMapLegend title={thermalVariable==="temp"?"Temperatura interpolata":thermalVariable==="tmin"?"Minima giornaliera interpolata":"Massima giornaliera interpolata"} /></div>}
-      {anim === "arome" ? aromeLegend : stationsLayerVisible && <StationLegend param={param} showHistoricDay={(param.key === "rain_today" || isMultiDayRain(param)) && visible.some((station) => stationParameterLabel(station, param) !== param.label)} />}
+      {anim === "arome" ? aromeLegend : stationsLayerVisible && <StationLegend param={param} showHistoricDay={(param.key === "rain_today" || isMultiDayRain(param)) && liveStations.some((station) => stationParameterLabel(station, param) !== param.label)} />}
       {sandwichLegend}
       {hydrometersOn && <HydroLegend count={hydrometersQ.data?.length ?? 0} />}
       {accumulationLayer && <DpcAccumulationLegend product={accumulationLayer.product} time={accumulationLayer.time} />}
@@ -1193,7 +1198,7 @@ export default function Home() {
           <nav className={cn("mobile-bottom-nav fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-slate-800 bg-slate-950/98 px-1 pb-[env(safe-area-inset-bottom)] pt-1", sheet !== "none" && "z-[60]")} aria-label="Navigazione principale" data-testid="mobile-bottom-nav">
             {mobileActions.map(({ key, label, icon: Icon, active, run }) => <button key={key} type="button" data-testid={`mobile-nav-${key}`} title={key === "thermal" ? "Mappe interpolate" : label} aria-label={key === "thermal" ? "Mappe interpolate" : label} aria-pressed={active} onClick={run} className={cn("flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg text-slate-400 active:bg-slate-800", active && "text-sky-300")}>
               <Icon className="size-[18px]" /><span className="text-[9px] font-medium leading-none">{label}</span>
-              {key === "stations" && <span className="sr-only">{visible.length} centraline visibili</span>}
+              {key === "stations" && <span className="sr-only">{liveStations.length} centraline visibili</span>}
             </button>)}
           </nav>
         </>
