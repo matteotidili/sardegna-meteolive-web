@@ -121,7 +121,7 @@ function normalize(raw: Json, network: string, now: Date, today: string, rainOnl
     } : undefined,
     marine_forecast: (network === "mareografico" || network === "ron") ? (raw.marine_forecast as Station["marine_forecast"] ?? undefined) : undefined,
   };
-  const hasValue = [s.temp, s.rh, s.wind_kmh, s.rain_rate, s.rain_today, s.rain_48h, s.rain_3d, s.rain_4d, s.tmin, s.tmax, s.marine?.sea_level_m, s.marine?.water_temp_c, s.sea_state?.wave_height_significant_m].some((v) => v != null);
+  const hasValue = [s.temp, s.rh, s.pressure_hpa, s.wind_kmh, s.rain_rate, s.rain_today, s.rain_48h, s.rain_3d, s.rain_4d, s.tmin, s.tmax, s.marine?.sea_level_m, s.marine?.water_temp_c, s.sea_state?.wave_height_significant_m].some((v) => v != null);
   if (last && hasValue && last.getTime() <= now.getTime() + 300_000) {
     const age = Math.max(0, (now.getTime() - last.getTime()) / 60000);
     const [fresh, stale] = THRESHOLDS[network] ?? [60, 180];
