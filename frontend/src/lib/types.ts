@@ -48,6 +48,7 @@ export interface Station {
   rain_4d?: number | null;
   rain_48h_source: string | null;
   pressure_hpa: number | null;
+  observation_times?: Record<string, string>;
   last: string | null;
   obs_day: string | null;
   is_today: boolean;

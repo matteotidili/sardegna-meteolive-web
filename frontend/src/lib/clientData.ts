@@ -100,6 +100,7 @@ function normalize(raw: Json, network: string, now: Date, today: string, rainOnl
     rain_3d: network === "cedoc" ? num(raw.rain_3d) : null,
     rain_4d: network === "cedoc" ? num(raw.rain_4d) : null,
     pressure_hpa: rainOnly ? null : num(raw.pressure_hpa),
+    observation_times: network === "dpcn-sardegna" ? raw.observation_times as Station["observation_times"] : undefined,
     last: iso(last), obs_day: obsDay, is_today: obsDay === today, age_min: null, freshness: "unavailable",
     rain_only: rainOnly, observation_type: (raw.observation_type as string) ?? null,
     raw_message: ((raw.raw_metar ?? raw.raw_synop) as string) ?? null, source_url: (raw.source_url as string) ?? null,

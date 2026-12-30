@@ -222,6 +222,14 @@ export function valueOf(s: Station, p: ParamDef): number | null {
 export function freshnessFor(s: Station, p: ParamDef): Freshness {
   if (s.cedoc && p.rain) return cedocMeasurementFor(s, p)?.freshness ?? "unavailable";
   if (p.dayBound && !s.is_today && s.freshness !== "unavailable") return "historic";
+  if (s.observation_times && s.freshness !== "unavailable") {
+    const time = observationTimeFor(s, p);
+    if (!time) return "unavailable";
+    const age = (Date.now() - Date.parse(time)) / 60000;
+    if (!Number.isFinite(age) || age < -5) return "unavailable";
+    if (age > 180) return "historic";
+    if (age > 30 && s.freshness === "fresh") return "stale";
+  }
   return s.freshness;
 }
 
@@ -229,7 +237,13 @@ export function cedocMeasurementFor(s: Station, p: ParamDef) {
   return p.key === "rain_today" || p.key === "rain_48h" || p.key === "rain_3d" || p.key === "rain_4d" ? s.cedoc?.[p.key] : undefined;
 }
 
+const dpcnCodes: Partial<Record<ParamKey,string>> = {
+  temp:"B12101", tmin:"B12101", tmax:"B12101", rh:"B13003",
+  wind_kmh:"B11002", gust_kmh:"B11041", rain_rate:"B13011", rain_today:"B13011",
+};
 export function observationTimeFor(s: Station, p: ParamDef): string | null {
+  const code = dpcnCodes[p.key];
+  if (code && s.observation_times) return s.observation_times[code] ?? null;
   return s.cedoc ? cedocMeasurementFor(s, p)?.observed_at ?? null : s.last;
 }
 
